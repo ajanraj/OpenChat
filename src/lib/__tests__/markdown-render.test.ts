@@ -150,6 +150,7 @@ describe(sourceLinkHtml, () => {
       .querySelector("a");
     expect(link?.dataset.source).toBe("");
     expect(link?.dataset.title).toBe("OpenAI blog");
+    expect(link?.getAttribute("aria-label")).toBe("OpenAI blog (openai.com)");
     expect(link?.getAttribute("href")).toBe(
       "https://www.openai.com/blog?a=1&b=2"
     );

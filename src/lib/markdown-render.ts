@@ -161,5 +161,7 @@ export const sourceLinkHtml = (html: string): string => {
       : html;
   }
   const favicon = faviconUrl(domain, 14).replaceAll("&", "&amp;");
-  return `<a class="${SOURCE_PILL_CLASS}" data-source="" data-title="${text}" href="${href}" rel="noopener noreferrer" target="_blank"><img alt="" class="rounded-full" decoding="async" height="14" loading="lazy" referrerpolicy="no-referrer" src="${favicon}" width="14"><span class="truncate text-center font-normal">${domain.replace("www.", "")}</span></a>`;
+  const label = domain.replace("www.", "");
+  // The aria-label gives screen readers the title the hover card shows.
+  return `<a aria-label="${text} (${label})" class="${SOURCE_PILL_CLASS}" data-source="" data-title="${text}" href="${href}" rel="noopener noreferrer" target="_blank"><img alt="" class="rounded-full" decoding="async" height="14" loading="lazy" referrerpolicy="no-referrer" src="${favicon}" width="14"><span class="truncate text-center font-normal">${label}</span></a>`;
 };

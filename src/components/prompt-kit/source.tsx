@@ -100,6 +100,7 @@ export function SourceHoverCard({ children }: SourceHoverCardProps) {
 			</div>
 			<PopoverContent
 				align="start"
+				aria-label={pill?.dataset.title}
 				className="flex w-80 flex-col gap-2 p-3 shadow-xs"
 				onCloseAutoFocus={(event) => event.preventDefault()}
 				// The wrapper's focus and blur handlers already follow focus between pills.

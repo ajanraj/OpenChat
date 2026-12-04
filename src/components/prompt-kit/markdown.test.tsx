@@ -124,6 +124,7 @@ describe("Markdown", () => {
 		expect(screen.getByText("First source")).toBeTruthy();
 
 		act(() => second?.focus());
-		expect(screen.getByText("Second source")).toBeTruthy();
+		expect(screen.queryByText("First source")).toBeNull();
+		expect(screen.getByRole("dialog", { name: "Second source" })).toBeTruthy();
 	});
 });

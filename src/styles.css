@@ -304,9 +304,11 @@ samp {
     --pele-line: var(--muted-foreground);
     --pele-surface: var(--muted);
     --pele-surface-alt: var(--secondary);
-    --pele-border: var(--border);
+    /* Node and subgraph outlines need 3:1 contrast against the fills. */
+    --pele-border: var(--muted-foreground);
     --pele-accent: var(--primary);
-    --pele-font: var(--font-sans);
+    /* No --pele-font: render() measures labels in its default sans-serif, so
+       painting them in another font would make them overflow their nodes. */
   }
 }
 
