@@ -109,7 +109,7 @@
     "shiki": "4.6.0",
     "sonner": "^2.0.8",
     "streamdown": "^2.8.1",
-    "stripe": "^22.6.2",
+    "stripe": "^23.2.0",
     "superjson": "^2.2.7",
     "tailwind-merge": "^3.7.1",
     "tailwindcss": "^4.3.5",
@@ -147,7 +147,8 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "katex": "$katex"
+    "katex": "$katex",
+    "ws": "^8.23.0"
   },
   "engines": {
     "node": "24.x"
