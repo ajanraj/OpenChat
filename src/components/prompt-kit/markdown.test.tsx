@@ -10,6 +10,7 @@ const renderMarkdown = (markdown: string) => {
 describe("Markdown", () => {
 	afterEach(() => {
 		vi.useRealTimers();
+		vi.unstubAllGlobals();
 	});
 
 	it("applies wrapper id and className", () => {
@@ -47,6 +48,22 @@ describe("Markdown", () => {
 		const invalid = renderMarkdown("```mermaid\nnot a diagram\n```");
 		expect(invalid.querySelector('[data-markdown="mermaid"] svg')).toBeNull();
 		expect(invalid.querySelector("code")?.textContent).toContain("not a diagram");
+	});
+
+	it("shows and copies dollars in indented and multi-line inline code as written", () => {
+		const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+		vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+		const container = renderMarkdown(
+			"Costs $5 and $foo=$bar, run `echo\n$PATH`:\n\n    echo $HOME",
+		);
+
+		const codes = [...container.querySelectorAll("code")].map((code) => code.textContent);
+		expect(codes).toStrictEqual(["echo $PATH", "echo $HOME\n"]);
+		expect(container.querySelector("p")?.textContent).toContain("Costs $5 and $foo=$bar");
+		expect(container.querySelector("svg")).toBeNull();
+
+		fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+		expect(writeText).toHaveBeenCalledWith("echo $HOME\n");
 	});
 
 	it("keeps allowed raw HTML and drops scripts", () => {
