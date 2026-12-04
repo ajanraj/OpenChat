@@ -58,6 +58,27 @@ describe(normalizeMath, () => {
   it("resumes escaping after an unclosed display block meets a blank line", () => {
     expect(normalizeMath("$$\nx\n\nPay $5 now")).toBe("$$\nx\n\nPay \\$5 now");
   });
+
+  it("leaves fences inside quotes and list items alone", () => {
+    const quoted = "> ```sh\n> echo $HOME\n> ```";
+    const listed = "1. Run:\n\n    ```sh\n    echo $HOME\n    ```";
+    expect(normalizeMath(quoted)).toBe(quoted);
+    expect(normalizeMath(listed)).toBe(listed);
+  });
+
+  it("leaves inline code that is still streaming alone", () => {
+    expect(normalizeMath("Run `echo $HO")).toBe("Run `echo $HO");
+  });
+
+  it("leaves autolink destinations alone", () => {
+    const source = "See https://example.com/$docs and <https://example.com/$x>";
+    expect(normalizeMath(source)).toBe(source);
+  });
+
+  it("keeps quoted and listed display math as display math", () => {
+    const source = "> $$x^2$$\n\n- $$y^2$$\n\n> $$\n> z^2\n> $$";
+    expect(normalizeMath(source)).toBe(source);
+  });
 });
 
 describe("math through Words", () => {
@@ -65,6 +86,7 @@ describe("math through Words", () => {
     const html = render("Energy $$E = mc^2$$ holds\n\n$$x^2$$");
     expect(html.match(/data-markdown="math"/gu)).toHaveLength(1);
     expect(html.match(/data-markdown="math-display"/gu)).toHaveLength(1);
+    expect(render("> $$x^2$$")).toContain('data-markdown="math-display"');
   });
 
   it("keeps prices and shell variables as text", () => {

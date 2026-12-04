@@ -91,6 +91,8 @@ export function SourceHoverCard({ children }: SourceHoverCardProps) {
 				align="start"
 				className="pointer-events-none flex w-80 flex-col gap-2 p-3 shadow-xs"
 				onCloseAutoFocus={(event) => event.preventDefault()}
+				// The wrapper's focus and blur handlers already follow focus between pills.
+				onFocusOutside={(event) => event.preventDefault()}
 				onOpenAutoFocus={(event) => event.preventDefault()}
 			>
 				<div className="flex items-center gap-1.5">

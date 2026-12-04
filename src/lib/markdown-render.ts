@@ -1,8 +1,12 @@
 // Helpers that adapt model markdown to @pierre/words, which renders chat messages.
 
-const FENCE_OPEN = /^ {0,3}(?<fence>`{3,}|~{3,})/u;
-// Inline code spans: a backtick run up to the next run of the same length.
-const CODE_SPAN = /(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)/gu;
+// Blockquote markers, indentation and a list marker that come before a line's content.
+const CONTAINER_PREFIX = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?/u;
+const FENCE_OPEN = /^(?<fence>`{3,}|~{3,})/u;
+// Text that keeps its dollars: inline code spans (a backtick run up to the next
+// run of the same length) and autolinks.
+const PROTECTED =
+  /(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|<[a-z][a-z\d+.-]*:[^\s<>]*>|\bhttps?:\/\/[^\s<]+/giu;
 // An escaped dollar, a closed `$$tex$$`, or a lone dollar.
 const DOLLAR = /\\\$|\$\$(?<tex>(?:\\\$|[^$])+?)\$\$|\$/gu;
 const WHOLE_LINE_DISPLAY = /^\$\$(?:\\\$|[^$])+\$\$$/u;
@@ -25,11 +29,16 @@ const rewriteLine = (line: string): string => {
   }
   let result = "";
   let last = 0;
-  for (const span of line.matchAll(CODE_SPAN)) {
+  for (const span of line.matchAll(PROTECTED)) {
     result += rewriteDollars(line.slice(last, span.index)) + span[0];
     last = span.index + span[0].length;
   }
-  return result + rewriteDollars(line.slice(last));
+  // An unclosed backtick starts inline code that is still streaming.
+  const tail = line.slice(last);
+  const tick = tail.indexOf("`");
+  return tick === -1
+    ? result + rewriteDollars(tail)
+    : result + rewriteDollars(tail.slice(0, tick)) + tail.slice(tick);
 };
 
 /**
@@ -37,7 +46,8 @@ const rewriteLine = (line: string): string => {
  * prompt asks. A `$$tex$$` that shares its line with text becomes Words' inline
  * `$tex$`; a line holding only `$$tex$$`, or a multi-line `$$` block, stays
  * display math. Every other `$` is escaped so prices and shell variables stay
- * text. Code fences and inline code are left untouched.
+ * text. Code fences, inline code and autolinks are left untouched. Lines are
+ * classified by their content after any quote or list-item prefix.
  */
 export const normalizeMath = (source: string): string => {
   if (!source.includes("$")) {
@@ -47,7 +57,9 @@ export const normalizeMath = (source: string): string => {
   let inDisplay = false;
   const lines = source.split("\n");
   for (const [index, line] of lines.entries()) {
-    const trimmed = line.trim();
+    const prefix = CONTAINER_PREFIX.exec(line)?.[0] ?? "";
+    const content = line.slice(prefix.length);
+    const trimmed = content.trim();
     if (fence !== undefined) {
       if (
         trimmed.startsWith(fence) &&
@@ -64,7 +76,7 @@ export const normalizeMath = (source: string): string => {
       inDisplay = !closes;
       continue;
     }
-    const open = FENCE_OPEN.exec(line)?.groups?.fence;
+    const open = FENCE_OPEN.exec(content)?.groups?.fence;
     if (open !== undefined) {
       fence = open;
       continue;
@@ -74,7 +86,7 @@ export const normalizeMath = (source: string): string => {
       inDisplay = true;
       continue;
     }
-    lines[index] = rewriteLine(line);
+    lines[index] = prefix + rewriteLine(content);
   }
   return lines.join("\n");
 };

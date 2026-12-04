@@ -86,4 +86,17 @@ describe("Markdown", () => {
 		fireEvent.pointerOut(pill as HTMLAnchorElement, { relatedTarget: document.body });
 		expect(screen.queryByText("Release notes")).toBeNull();
 	});
+
+	it("moves the hover card when focus tabs to the next citation pill", () => {
+		const container = renderMarkdown(
+			"[First source](https://a.example.com) and [Second source](https://b.example.com)",
+		);
+		const [first, second] = container.querySelectorAll<HTMLAnchorElement>("a[data-source]");
+
+		act(() => first?.focus());
+		expect(screen.getByText("First source")).toBeTruthy();
+
+		act(() => second?.focus());
+		expect(screen.getByText("Second source")).toBeTruthy();
+	});
 });
