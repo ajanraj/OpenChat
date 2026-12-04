@@ -59,6 +59,15 @@ describe(normalizeMath, () => {
     expect(normalizeMath("$$\nx\n\nPay $5 now")).toBe("$$\nx\n\nPay \\$5 now");
   });
 
+  it("ends an unclosed display block when its quote or list item ends", () => {
+    expect(normalizeMath("> $$\n> x\nCosts $5 and $10")).toBe(
+      "> $$\n> x\nCosts \\$5 and \\$10"
+    );
+    expect(normalizeMath("- $$\n  x\nCosts $5 and $10")).toBe(
+      "- $$\n  x\nCosts \\$5 and \\$10"
+    );
+  });
+
   it("leaves fences inside quotes and list items alone", () => {
     const quoted = "> ```sh\n> echo $HOME\n> ```";
     const listed = "1. Run:\n\n    ```sh\n    echo $HOME\n    ```";

@@ -101,7 +101,7 @@ export function SourceHoverCard({ children }: SourceHoverCardProps) {
 			<PopoverContent
 				align="start"
 				aria-label={pill?.dataset.title}
-				className="flex w-80 flex-col gap-2 p-3 shadow-xs"
+				className="w-80 p-0 shadow-xs"
 				onCloseAutoFocus={(event) => event.preventDefault()}
 				// The wrapper's focus and blur handlers already follow focus between pills.
 				onFocusOutside={(event) => event.preventDefault()}
@@ -109,23 +109,36 @@ export function SourceHoverCard({ children }: SourceHoverCardProps) {
 				onPointerEnter={keepOpen}
 				onPointerLeave={scheduleClose}
 			>
-				<div className="flex items-center gap-1.5">
-					<img
-						alt=""
-						className="rounded-full"
-						decoding="async"
-						height={16}
-						referrerPolicy="no-referrer"
-						src={faviconUrl(domain, 16)}
-						width={16}
-					/>
-					<div className="truncate text-primary text-sm">
-						{domain.replace("www.", "")}
+				{/* A pointer shortcut to the pill's link. Keyboard users already
+				    have the pill, so the card stays out of the tab order, and
+				    pressing it keeps focus on the pill so the card does not close
+				    before the click lands. */}
+				<a
+					className="flex flex-col gap-2 p-3"
+					href={pill?.href}
+					onMouseDown={(event) => event.preventDefault()}
+					rel="noopener noreferrer"
+					tabIndex={-1}
+					target="_blank"
+				>
+					<div className="flex items-center gap-1.5">
+						<img
+							alt=""
+							className="rounded-full"
+							decoding="async"
+							height={16}
+							referrerPolicy="no-referrer"
+							src={faviconUrl(domain, 16)}
+							width={16}
+						/>
+						<div className="truncate text-primary text-sm">
+							{domain.replace("www.", "")}
+						</div>
 					</div>
-				</div>
-				<div className="line-clamp-2 font-medium text-sm">
-					{pill?.dataset.title}
-				</div>
+					<div className="line-clamp-2 font-medium text-sm">
+						{pill?.dataset.title}
+					</div>
+				</a>
 			</PopoverContent>
 		</Popover>
 	);

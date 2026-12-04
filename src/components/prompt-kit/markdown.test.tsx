@@ -81,7 +81,9 @@ describe("Markdown", () => {
 		act(() => {
 			vi.advanceTimersByTime(150);
 		});
-		expect(screen.getByText("Release notes")).toBeTruthy();
+		expect(screen.getByText("Release notes").closest("a")?.href).toBe(
+			"https://example.com/notes",
+		);
 
 		fireEvent.pointerOut(pill as HTMLAnchorElement, { relatedTarget: document.body });
 		act(() => {
@@ -125,6 +127,8 @@ describe("Markdown", () => {
 
 		act(() => second?.focus());
 		expect(screen.queryByText("First source")).toBeNull();
-		expect(screen.getByRole("dialog", { name: "Second source" })).toBeTruthy();
+		const card = screen.getByRole("dialog", { name: "Second source" });
+		// Pressing the card must not move focus off the pill, which would close it.
+		expect(fireEvent.mouseDown(card.querySelector("a") as HTMLAnchorElement)).toBe(false);
 	});
 });

@@ -61,6 +61,9 @@ export const normalizeMath = (source: string): string => {
   }
   let fence: string | undefined;
   let inDisplay = false;
+  // Prefix length of the line that opened the display block; a shorter prefix
+  // means the block's quote or list item has ended.
+  let displayIndent = 0;
   const lines = source.split("\n");
   for (const [index, line] of lines.entries()) {
     const prefix = CONTAINER_PREFIX.exec(line)?.[0] ?? "";
@@ -74,6 +77,9 @@ export const normalizeMath = (source: string): string => {
         fence = undefined;
       }
       continue;
+    }
+    if (inDisplay && prefix.length < displayIndent) {
+      inDisplay = false;
     }
     if (inDisplay) {
       // A blank line ends an unclosed block, and Words shows its opening line as text.
@@ -90,6 +96,7 @@ export const normalizeMath = (source: string): string => {
     // Words opens a display block on a line that starts with `$$` and holds no other `$`.
     if (trimmed.startsWith("$$") && trimmed.split("$").length === 3) {
       inDisplay = true;
+      displayIndent = prefix.length;
       continue;
     }
     lines[index] = prefix + rewriteLine(content);
