@@ -16,3 +16,5 @@ todos.json
 !.claude/skills
 .openchat_old
 .opencode
+.vercel
+.env*
