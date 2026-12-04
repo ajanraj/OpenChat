@@ -62,12 +62,26 @@ describe(normalizeMath, () => {
   it("leaves fences inside quotes and list items alone", () => {
     const quoted = "> ```sh\n> echo $HOME\n> ```";
     const listed = "1. Run:\n\n    ```sh\n    echo $HOME\n    ```";
+    const nested = "- > ```sh\n  > echo $HOME\n  > ```";
     expect(normalizeMath(quoted)).toBe(quoted);
     expect(normalizeMath(listed)).toBe(listed);
+    expect(normalizeMath(nested)).toBe(nested);
   });
 
   it("leaves inline code that is still streaming alone", () => {
     expect(normalizeMath("Run `echo $HO")).toBe("Run `echo $HO");
+  });
+
+  it("keeps escaping dollars after an escaped backtick", () => {
+    expect(normalizeMath("A literal \\` and $x$ here")).toBe(
+      "A literal \\` and \\$x\\$ here"
+    );
+  });
+
+  it("keeps a URL inside $$ math within the formula", () => {
+    expect(normalizeMath("Use $$\\text{https://example.com}$$ here")).toBe(
+      "Use $\\text{https://example.com}$ here"
+    );
   });
 
   it("leaves autolink destinations alone", () => {
@@ -76,7 +90,7 @@ describe(normalizeMath, () => {
   });
 
   it("keeps quoted and listed display math as display math", () => {
-    const source = "> $$x^2$$\n\n- $$y^2$$\n\n> $$\n> z^2\n> $$";
+    const source = "> $$x^2$$\n\n- $$y^2$$\n\n- > $$w^2$$\n\n> $$\n> z^2\n> $$";
     expect(normalizeMath(source)).toBe(source);
   });
 });

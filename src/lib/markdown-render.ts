@@ -1,12 +1,15 @@
 // Helpers that adapt model markdown to @pierre/words, which renders chat messages.
 
-// Blockquote markers, indentation and a list marker that come before a line's content.
-const CONTAINER_PREFIX = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?/u;
+// Indentation and nested blockquote and list markers before a line's content.
+const CONTAINER_PREFIX =
+  /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/u;
 const FENCE_OPEN = /^(?<fence>`{3,}|~{3,})/u;
-// Text that keeps its dollars: inline code spans (a backtick run up to the next
-// run of the same length) and autolinks.
-const PROTECTED =
-  /(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|<[a-z][a-z\d+.-]*:[^\s<>]*>|\bhttps?:\/\/[^\s<]+/giu;
+// Spans found in source order: inline code (an unescaped backtick run up to the
+// next run of the same length), closed `$$tex$$` math, and autolinks. Code and
+// autolinks keep their dollars; math is rewritten as a whole.
+const SPANS =
+  /(?<![\\`])(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|\$\$(?:\\\$|[^$])+?\$\$|<[a-z][a-z\d+.-]*:[^\s<>]*>|\bhttps?:\/\/[^\s<]+/giu;
+const UNESCAPED_TICK = /(?<!\\)`/u;
 // An escaped dollar, a closed `$$tex$$`, or a lone dollar.
 const DOLLAR = /\\\$|\$\$(?<tex>(?:\\\$|[^$])+?)\$\$|\$/gu;
 const WHOLE_LINE_DISPLAY = /^\$\$(?:\\\$|[^$])+\$\$$/u;
@@ -29,13 +32,15 @@ const rewriteLine = (line: string): string => {
   }
   let result = "";
   let last = 0;
-  for (const span of line.matchAll(PROTECTED)) {
-    result += rewriteDollars(line.slice(last, span.index)) + span[0];
-    last = span.index + span[0].length;
+  for (const span of line.matchAll(SPANS)) {
+    const [text] = span;
+    const kept = text.startsWith("$") ? rewriteDollars(text) : text;
+    result += rewriteDollars(line.slice(last, span.index)) + kept;
+    last = span.index + text.length;
   }
   // An unclosed backtick starts inline code that is still streaming.
   const tail = line.slice(last);
-  const tick = tail.indexOf("`");
+  const tick = tail.search(UNESCAPED_TICK);
   return tick === -1
     ? result + rewriteDollars(tail)
     : result + rewriteDollars(tail.slice(0, tick)) + tail.slice(tick);
