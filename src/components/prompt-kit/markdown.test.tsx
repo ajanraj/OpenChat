@@ -116,6 +116,20 @@ describe("Markdown", () => {
 		expect(screen.queryByText("Release notes")).toBeNull();
 	});
 
+	it("keeps a focused pill's card open when the pointer leaves the pill", () => {
+		vi.useFakeTimers();
+		const container = renderMarkdown("Read [Release notes](https://example.com/notes)");
+		const pill = container.querySelector<HTMLAnchorElement>("a[data-source]") as HTMLAnchorElement;
+		act(() => pill.focus());
+
+		fireEvent.pointerOver(pill);
+		fireEvent.pointerOut(pill, { relatedTarget: document.body });
+		act(() => {
+			vi.advanceTimersByTime(500);
+		});
+		expect(screen.getByText("Release notes")).toBeTruthy();
+	});
+
 	it("moves the hover card when focus tabs to the next citation pill", () => {
 		const container = renderMarkdown(
 			"[First source](https://a.example.com) and [Second source](https://b.example.com)",

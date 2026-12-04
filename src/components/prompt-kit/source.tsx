@@ -39,8 +39,12 @@ export function SourceHoverCard({ children }: SourceHoverCardProps) {
 		setPill(null);
 	};
 
+	// Pointer leave closes the card, unless its pill has focus; blur closes that one.
 	const scheduleClose = () => {
 		clearTimeout(timer.current);
+		if (pill !== null && pill === document.activeElement) {
+			return;
+		}
 		timer.current = setTimeout(() => setPill(null), CLOSE_DELAY_MS);
 	};
 
