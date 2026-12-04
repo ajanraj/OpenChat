@@ -7,11 +7,7 @@ import { Markdown as WordsMarkdown } from "@pierre/words/react";
 import { CatchBoundary } from "@tanstack/react-router";
 import { render as renderMermaid } from "pele";
 import { memo } from "react";
-import {
-	normalizeMath,
-	softBreaksToBr,
-	sourceLinkHtml,
-} from "@/lib/markdown-render";
+import { MARKDOWN_COMPONENTS, normalizeMath } from "@/lib/markdown-render";
 import { cn } from "@/lib/utils";
 import { SourceHoverCard } from "./source";
 
@@ -24,9 +20,6 @@ const PLUGINS = {
 	}),
 	mermaid: createMermaidPlugin({ render: renderMermaid }),
 };
-// Hooks run in key order over the whole HTML, so links become pills before
-// paragraphs gain their line breaks.
-const COMPONENTS = { a: sourceLinkHtml, p: softBreaksToBr, li: softBreaksToBr };
 // Raw HTML that models use inside markdown; Words drops every other tag.
 const ALLOWED_HTML = {
 	br: [],
@@ -68,7 +61,7 @@ function MarkdownComponent({
 						allowedHtml={ALLOWED_HTML}
 						animated={ANIMATION}
 						cjk={true}
-						components={COMPONENTS}
+						components={MARKDOWN_COMPONENTS}
 						isAnimating={isAnimating}
 						lineNumbers={false}
 						math={true}

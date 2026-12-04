@@ -5,15 +5,19 @@ const CONTAINER_PREFIX =
   /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/u;
 const FENCE_OPEN = /^(?<fence>`{3,}|~{3,})/u;
 // Spans found in source order: inline code (an unescaped backtick run up to the
-// next run of the same length), closed `$$tex$$` math, and autolinks. Code and
-// autolinks keep their dollars; math is rewritten as a whole and never spans a
-// backtick, so `$$` inside inline code cannot close it.
+// next run of the same length), closed `$$tex$$` math, and autolinks. Autolinks
+// keep their dollars; math is rewritten as a whole and never spans a backtick,
+// so `$$` inside inline code cannot close it.
 const SPANS =
   /(?<![\\`])(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|\$\$(?:\\\$|[^$`])+?\$\$|<[a-z][a-z\d+.-]*:[^\s<>]*>|\bhttps?:\/\/[^\s<]+/giu;
-const UNESCAPED_TICK = /(?<!\\)`/u;
-// An escaped dollar, a closed `$$tex$$`, or a lone dollar.
-const DOLLAR = /\\\$|\$\$(?<tex>(?:\\\$|[^$])+?)\$\$|\$/gu;
+// An escaped dollar, a closed `$$tex$$` without backticks, or a lone dollar.
+const DOLLAR = /\\\$|\$\$(?<tex>(?:\\\$|[^$`])+?)\$\$|\$/gu;
 const WHOLE_LINE_DISPLAY = /^\$\$(?:\\\$|[^$])+\$\$$/u;
+// A lone dollar becomes this entity rather than `\$`: prose decodes it to a
+// plain `$` that never delimits math, while code keeps it literal for
+// `restoreCodeDollars` to undo. The zero-padded form leaves an authored `&#36;`
+// in code alone.
+const DOLLAR_ENTITY = "&#0036;";
 
 const rewriteDollars = (text: string): string =>
   text.replaceAll(DOLLAR, (match, tex: string | undefined) => {
@@ -21,11 +25,25 @@ const rewriteDollars = (text: string): string =>
       return match;
     }
     if (tex === undefined) {
-      return "\\$";
+      return DOLLAR_ENTITY;
     }
     const trimmed = tex.trim();
-    return trimmed ? `$${trimmed}$` : "\\$\\$";
+    return trimmed ? `$${trimmed}$` : DOLLAR_ENTITY.repeat(2);
   });
+
+const rewriteSpan = (text: string): string => {
+  if (text.startsWith("$")) {
+    return rewriteDollars(text);
+  }
+  // What looks like inline code may be prose between two spans that open and
+  // close on other lines, so its lone dollars become entities too; closed
+  // `$$tex$$` pairs stay as written, which is math in prose and text in code.
+  return text.startsWith("`")
+    ? text.replaceAll(DOLLAR, (match) =>
+        match === "$" ? DOLLAR_ENTITY : match
+      )
+    : text;
+};
 
 const rewriteLine = (line: string): string => {
   if (WHOLE_LINE_DISPLAY.test(line.trim())) {
@@ -35,25 +53,24 @@ const rewriteLine = (line: string): string => {
   let last = 0;
   for (const span of line.matchAll(SPANS)) {
     const [text] = span;
-    const kept = text.startsWith("$") ? rewriteDollars(text) : text;
-    result += rewriteDollars(line.slice(last, span.index)) + kept;
+    result += rewriteDollars(line.slice(last, span.index)) + rewriteSpan(text);
     last = span.index + text.length;
   }
-  // An unclosed backtick starts inline code that is still streaming.
-  const tail = line.slice(last);
-  const tick = tail.search(UNESCAPED_TICK);
-  return tick === -1
-    ? result + rewriteDollars(tail)
-    : result + rewriteDollars(tail.slice(0, tick)) + tail.slice(tick);
+  // An unclosed backtick may open inline code that continues on later lines or
+  // is still streaming; its entities are restored by `restoreCodeDollars`.
+  return result + rewriteDollars(line.slice(last));
 };
 
 /**
  * Keeps the app's math syntax under Words: only `$$` marks math, as the system
  * prompt asks. A `$$tex$$` that shares its line with text becomes Words' inline
  * `$tex$`; a line holding only `$$tex$$`, or a multi-line `$$` block, stays
- * display math. Every other `$` is escaped so prices and shell variables stay
- * text. Code fences, inline code and autolinks are left untouched. Lines are
- * classified by their content after any quote or list-item prefix.
+ * display math. Every other `$` becomes `&#0036;` so prices and shell variables
+ * stay text. Code fences and autolinks are left untouched. Other code
+ * (inline code, indented blocks) can't be told from prose line by line, so its
+ * dollars become the entity too, which `restoreCodeDollars` turns back into
+ * `$`. Lines are classified by their content after any quote or list-item
+ * prefix.
  */
 export const normalizeMath = (source: string): string => {
   if (!source.includes("$")) {
@@ -103,6 +120,13 @@ export const normalizeMath = (source: string): string => {
   }
   return lines.join("\n");
 };
+
+/**
+ * Element hook for `code`: Words shows the `&#0036;` that `normalizeMath` put
+ * in code as escaped text, so this turns it back into `$` for display and copy.
+ */
+export const restoreCodeDollars = (html: string): string =>
+  html.replaceAll("&amp;#0036;", "$");
 
 // Opaque units (SVG drawings, code blocks, tags) or a run of text.
 const HTML_TOKEN = /<svg[\s\S]*?<\/svg>|<pre[\s\S]*?<\/pre>|<[^>]*>|[^<]+/gu;
@@ -171,4 +195,14 @@ export const sourceLinkHtml = (html: string): string => {
   const label = domain.replace("www.", "");
   // The aria-label gives screen readers the title the hover card shows.
   return `<a aria-label="${text} (${label})" class="${SOURCE_PILL_CLASS}" data-source="" data-title="${text}" href="${href}" rel="noopener noreferrer" target="_blank"><img alt="" class="rounded-full" decoding="async" height="14" loading="lazy" referrerpolicy="no-referrer" src="${favicon}" width="14"><span class="truncate text-center font-normal">${label}</span></a>`;
+};
+
+// Words element hooks for chat messages. Hooks run in key order over the whole
+// HTML, so code regains its dollars before link text becomes a pill title, and
+// links become pills before paragraphs gain their line breaks.
+export const MARKDOWN_COMPONENTS = {
+  code: restoreCodeDollars,
+  a: sourceLinkHtml,
+  p: softBreaksToBr,
+  li: softBreaksToBr,
 };

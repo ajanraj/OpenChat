@@ -2,26 +2,35 @@ import { createHtmlRenderer } from "@pierre/words/html";
 import { describe, expect, it } from "vitest";
 
 import {
+  MARKDOWN_COMPONENTS,
   normalizeMath,
   softBreaksToBr,
   sourceLinkHtml,
 } from "../markdown-render";
 
 // Renders through Words with the same hooks and math handling as the chat.
-const render = (markdown: string): string => {
+const render = (markdown: string, streaming = false): string => {
   const renderer = createHtmlRenderer({
-    components: { a: sourceLinkHtml, p: softBreaksToBr, li: softBreaksToBr },
+    components: MARKDOWN_COMPONENTS,
     controls: false,
     math: true,
   });
   try {
-    return renderer.render(normalizeMath(markdown), false).html;
+    return renderer.render(normalizeMath(markdown), streaming).html;
   } finally {
     renderer.dispose();
   }
 };
 
 const svgCount = (html: string): number => html.split("<svg").length - 1;
+
+// The text of each code element, as the copy button reads it.
+const codeTexts = (html: string): string[] =>
+  [
+    ...new DOMParser()
+      .parseFromString(html, "text/html")
+      .querySelectorAll("code"),
+  ].map((code) => code.textContent);
 
 describe(normalizeMath, () => {
   it("returns text without dollars unchanged", () => {
@@ -42,29 +51,31 @@ describe(normalizeMath, () => {
 
   it("escapes lone dollars outside math", () => {
     expect(normalizeMath("It costs $5, and $foo=$bar")).toBe(
-      "It costs \\$5, and \\$foo=\\$bar"
+      "It costs &#0036;5, and &#0036;foo=&#0036;bar"
     );
   });
 
-  it("leaves code fences, inline code and escaped dollars alone", () => {
-    const source = "```sh\necho $HOME\n```\nRun `echo $PATH` or \\$x";
+  it("leaves code fences and escaped dollars alone", () => {
+    const source = "```sh\necho $HOME\n```\nRun it or \\$x";
     expect(normalizeMath(source)).toBe(source);
   });
 
   it("keeps an unclosed $$ as text while it streams", () => {
-    expect(normalizeMath("Partial $$x^")).toBe("Partial \\$\\$x^");
+    expect(normalizeMath("Partial $$x^")).toBe("Partial &#0036;&#0036;x^");
   });
 
   it("resumes escaping after an unclosed display block meets a blank line", () => {
-    expect(normalizeMath("$$\nx\n\nPay $5 now")).toBe("$$\nx\n\nPay \\$5 now");
+    expect(normalizeMath("$$\nx\n\nPay $5 now")).toBe(
+      "$$\nx\n\nPay &#0036;5 now"
+    );
   });
 
   it("ends an unclosed display block when its quote or list item ends", () => {
     expect(normalizeMath("> $$\n> x\nCosts $5 and $10")).toBe(
-      "> $$\n> x\nCosts \\$5 and \\$10"
+      "> $$\n> x\nCosts &#0036;5 and &#0036;10"
     );
     expect(normalizeMath("- $$\n  x\nCosts $5 and $10")).toBe(
-      "- $$\n  x\nCosts \\$5 and \\$10"
+      "- $$\n  x\nCosts &#0036;5 and &#0036;10"
     );
   });
 
@@ -77,19 +88,15 @@ describe(normalizeMath, () => {
     expect(normalizeMath(nested)).toBe(nested);
   });
 
-  it("leaves inline code that is still streaming alone", () => {
-    expect(normalizeMath("Run `echo $HO")).toBe("Run `echo $HO");
-  });
-
   it("keeps escaping dollars after an escaped backtick", () => {
     expect(normalizeMath("A literal \\` and $x$ here")).toBe(
-      "A literal \\` and \\$x\\$ here"
+      "A literal \\` and &#0036;x&#0036; here"
     );
   });
 
   it("does not close $$ math inside inline code", () => {
     expect(normalizeMath("A literal $$ precedes `echo $$` here")).toBe(
-      "A literal \\$\\$ precedes `echo $$` here"
+      "A literal &#0036;&#0036; precedes `echo &#0036;&#0036;` here"
     );
   });
 
@@ -122,6 +129,87 @@ describe("math through Words", () => {
     const html = render("It costs $5 and $10, set $foo=$bar");
     expect(svgCount(html)).toBe(0);
     expect(html).toContain("$foo=$bar");
+  });
+
+  it("keeps dollars in indented code as written", () => {
+    for (const source of [
+      "Text\n\n    echo $HOME",
+      "- item\n\n      echo $HOME",
+      "> quote\n>\n>     echo $HOME",
+    ]) {
+      expect(codeTexts(render(source))).toStrictEqual(["echo $HOME\n"]);
+    }
+  });
+
+  it("keeps an indented list continuation or lazy line as text", () => {
+    for (const source of [
+      "- item\n\n    costs $5 and $foo=$bar",
+      "Para\n    lazy $5 and $foo=$bar",
+    ]) {
+      const html = render(source);
+      expect(html).not.toContain("<code");
+      expect(svgCount(html)).toBe(0);
+      expect(html).toContain("$5 and $foo=$bar");
+    }
+  });
+
+  it("keeps dollars in inline code that spans lines as written", () => {
+    const html = render("Run `echo\n$HOME\n$PATH` for $5 and $foo=$bar");
+    expect(codeTexts(html)).toStrictEqual(["echo $HOME $PATH"]);
+    expect(svgCount(html)).toBe(0);
+    expect(html).toContain("for $5 and $foo=$bar");
+    expect(
+      codeTexts(render("Run ``a ` b\n$X`` and `$Y` for $5"))
+    ).toStrictEqual(["a ` b $X", "$Y"]);
+  });
+
+  it("keeps prose between a multi-line and a later inline code span as text", () => {
+    const html = render("Run `echo\n$HOME` and keep $foo=$bar, then `pwd`.");
+    expect(codeTexts(html)).toStrictEqual(["echo $HOME", "pwd"]);
+    expect(svgCount(html)).toBe(0);
+    expect(html).toContain("and keep $foo=$bar, then");
+    for (const streaming of [false, true]) {
+      const math = render(
+        "Run `echo\n$HOME` and use $$x+y$$, then `pwd`.",
+        streaming
+      );
+      expect(svgCount(math)).toBe(1);
+    }
+  });
+
+  it("never pairs $$ across an inline code backtick", () => {
+    for (const streaming of [false, true]) {
+      const html = render("Print $$ with `echo $$\n$HOME`.", streaming);
+      expect(codeTexts(html)).toStrictEqual(["echo $$ $HOME"]);
+      expect(svgCount(html)).toBe(0);
+    }
+  });
+
+  it("keeps dollars in inline code that is still streaming", () => {
+    expect(codeTexts(render("Run `echo $HO", true))).toStrictEqual([
+      "echo $HO",
+    ]);
+    expect(codeTexts(render("Run `echo\n$HOME", true))).toStrictEqual([
+      "echo $HOME",
+    ]);
+  });
+
+  it("titles a citation pill with the dollars in its inline code", () => {
+    const link = new DOMParser()
+      .parseFromString(
+        render("See [`echo $HOME` docs](https://example.com)"),
+        "text/html"
+      )
+      .querySelector("a");
+    expect(link?.dataset.title).toBe("echo $HOME docs");
+  });
+
+  it("leaves authored escapes and entities in code alone", () => {
+    const html = render(
+      "Use `\\$x` or `&#36;`, pay \\$5\n\n```sh\necho \\$HOME\n```"
+    );
+    expect(codeTexts(html)).toStrictEqual(["\\$x", "&#36;", "echo \\$HOME\n"]);
+    expect(html).toContain("pay $5");
   });
 });
 
