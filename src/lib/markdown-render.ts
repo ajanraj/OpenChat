@@ -6,9 +6,10 @@ const CONTAINER_PREFIX =
 const FENCE_OPEN = /^(?<fence>`{3,}|~{3,})/u;
 // Spans found in source order: inline code (an unescaped backtick run up to the
 // next run of the same length), closed `$$tex$$` math, and autolinks. Code and
-// autolinks keep their dollars; math is rewritten as a whole.
+// autolinks keep their dollars; math is rewritten as a whole and never spans a
+// backtick, so `$$` inside inline code cannot close it.
 const SPANS =
-  /(?<![\\`])(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|\$\$(?:\\\$|[^$])+?\$\$|<[a-z][a-z\d+.-]*:[^\s<>]*>|\bhttps?:\/\/[^\s<]+/giu;
+  /(?<![\\`])(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|\$\$(?:\\\$|[^$`])+?\$\$|<[a-z][a-z\d+.-]*:[^\s<>]*>|\bhttps?:\/\/[^\s<]+/giu;
 const UNESCAPED_TICK = /(?<!\\)`/u;
 // An escaped dollar, a closed `$$tex$$`, or a lone dollar.
 const DOLLAR = /\\\$|\$\$(?<tex>(?:\\\$|[^$])+?)\$\$|\$/gu;

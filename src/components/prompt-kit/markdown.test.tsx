@@ -84,6 +84,33 @@ describe("Markdown", () => {
 		expect(screen.getByText("Release notes")).toBeTruthy();
 
 		fireEvent.pointerOut(pill as HTMLAnchorElement, { relatedTarget: document.body });
+		act(() => {
+			vi.advanceTimersByTime(100);
+		});
+		expect(screen.queryByText("Release notes")).toBeNull();
+	});
+
+	it("keeps the hover card open while the pointer is on it", () => {
+		vi.useFakeTimers();
+		const container = renderMarkdown("Read [Release notes](https://example.com/notes)");
+		const pill = container.querySelector<HTMLAnchorElement>("a[data-source]") as HTMLAnchorElement;
+		fireEvent.pointerOver(pill);
+		act(() => {
+			vi.advanceTimersByTime(150);
+		});
+		const card = screen.getByText("Release notes");
+
+		fireEvent.pointerOut(pill, { relatedTarget: document.body });
+		fireEvent.pointerEnter(card);
+		act(() => {
+			vi.advanceTimersByTime(500);
+		});
+		expect(screen.getByText("Release notes")).toBeTruthy();
+
+		fireEvent.pointerLeave(card);
+		act(() => {
+			vi.advanceTimersByTime(100);
+		});
 		expect(screen.queryByText("Release notes")).toBeNull();
 	});
 

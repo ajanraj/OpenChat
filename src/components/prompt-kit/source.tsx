@@ -8,6 +8,8 @@ import {
 import { faviconUrl } from "@/lib/markdown-render";
 
 const OPEN_DELAY_MS = 150;
+// Time to move the pointer from a pill onto its card before the card closes.
+const CLOSE_DELAY_MS = 100;
 
 const pillFrom = (target: EventTarget | null): HTMLAnchorElement | null =>
 	target instanceof Element
@@ -22,39 +24,48 @@ export type SourceHoverCardProps = {
  * Shows one hover card for whichever citation pill (`a[data-source]`, written
  * by `sourceLinkHtml`) inside `children` is hovered or focused. Markdown is
  * rendered as HTML, so the pills are plain elements and the card is anchored
- * to them through event delegation.
+ * to them through event delegation. The card stays open while the pointer is
+ * on it, so its content can be hovered (WCAG 1.4.13).
  */
 export function SourceHoverCard({ children }: SourceHoverCardProps) {
 	const [pill, setPill] = useState<HTMLAnchorElement | null>(null);
-	const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-		undefined,
-	);
+	// One pending open or close at a time.
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+	const keepOpen = () => clearTimeout(timer.current);
 
 	const close = () => {
-		clearTimeout(openTimer.current);
+		clearTimeout(timer.current);
 		setPill(null);
+	};
+
+	const scheduleClose = () => {
+		clearTimeout(timer.current);
+		timer.current = setTimeout(() => setPill(null), CLOSE_DELAY_MS);
 	};
 
 	const handlePointerOver = (event: PointerEvent<HTMLDivElement>) => {
 		const target = pillFrom(event.target);
-		if (target === null || target === pill) {
+		if (target === null) {
 			return;
 		}
-		clearTimeout(openTimer.current);
-		openTimer.current = setTimeout(() => setPill(target), OPEN_DELAY_MS);
+		clearTimeout(timer.current);
+		if (target !== pill) {
+			timer.current = setTimeout(() => setPill(target), OPEN_DELAY_MS);
+		}
 	};
 
 	const handlePointerOut = (event: PointerEvent<HTMLDivElement>) => {
 		const from = pillFrom(event.target);
 		if (from !== null && from !== pillFrom(event.relatedTarget)) {
-			close();
+			scheduleClose();
 		}
 	};
 
 	const handleFocus = (event: FocusEvent<HTMLDivElement>) => {
 		const target = pillFrom(event.target);
 		if (target !== null) {
-			clearTimeout(openTimer.current);
+			clearTimeout(timer.current);
 			setPill(target);
 		}
 	};
@@ -89,11 +100,13 @@ export function SourceHoverCard({ children }: SourceHoverCardProps) {
 			</div>
 			<PopoverContent
 				align="start"
-				className="pointer-events-none flex w-80 flex-col gap-2 p-3 shadow-xs"
+				className="flex w-80 flex-col gap-2 p-3 shadow-xs"
 				onCloseAutoFocus={(event) => event.preventDefault()}
 				// The wrapper's focus and blur handlers already follow focus between pills.
 				onFocusOutside={(event) => event.preventDefault()}
 				onOpenAutoFocus={(event) => event.preventDefault()}
+				onPointerEnter={keepOpen}
+				onPointerLeave={scheduleClose}
 			>
 				<div className="flex items-center gap-1.5">
 					<img

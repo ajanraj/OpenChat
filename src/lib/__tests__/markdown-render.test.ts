@@ -78,6 +78,12 @@ describe(normalizeMath, () => {
     );
   });
 
+  it("does not close $$ math inside inline code", () => {
+    expect(normalizeMath("A literal $$ precedes `echo $$` here")).toBe(
+      "A literal \\$\\$ precedes `echo $$` here"
+    );
+  });
+
   it("keeps a URL inside $$ math within the formula", () => {
     expect(normalizeMath("Use $$\\text{https://example.com}$$ here")).toBe(
       "Use $\\text{https://example.com}$ here"
