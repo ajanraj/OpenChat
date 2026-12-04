@@ -1,85 +1,83 @@
-import "katex/dist/katex.css";
-import "streamdown/styles.css";
-import { cjk } from "@streamdown/cjk";
-import { createCodePlugin } from "@streamdown/code";
-import { math } from "@streamdown/math";
-import { mermaid } from "@streamdown/mermaid";
-import { Children, memo } from "react";
-import type { Components } from "react-markdown";
-import remarkBreaks from "remark-breaks";
-import { Streamdown, defaultRemarkPlugins } from "streamdown";
+import "@fontsource/stix-two-math/400.css";
+import vitesseDark from "@pierre/highlights/themes/vitesse-dark";
+import vitesseLight from "@pierre/highlights/themes/vitesse-light";
+import { createHighlightsPlugin } from "@pierre/words/highlights";
+import { createMermaidPlugin } from "@pierre/words/mermaid";
+import { Markdown as WordsMarkdown } from "@pierre/words/react";
+import { CatchBoundary } from "@tanstack/react-router";
+import { render as renderMermaid } from "pele";
+import { memo } from "react";
+import {
+	normalizeMath,
+	softBreaksToBr,
+	sourceLinkHtml,
+} from "@/lib/markdown-render";
 import { cn } from "@/lib/utils";
-import { Source, SourceContent, SourceTrigger } from "./source";
+import { SourceHoverCard } from "./source";
 
-const code = createCodePlugin({
-	themes: ["vitesse-light", "vitesse-dark"],
-});
-const STREAMDOWN_PLUGINS = { code, math, cjk, mermaid };
-const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkBreaks];
-const STREAMDOWN_ANIMATION = {
-	animation: "blurIn",
-	duration: 220,
-	easing: "ease-out",
-	sep: "word" as const,
+// Code colors follow the page's color-scheme through CSS light-dark(), so a
+// theme switch needs no re-render.
+const PLUGINS = {
+	code: createHighlightsPlugin({
+		themes: { light: vitesseLight, dark: vitesseDark },
+		defaultColor: "light-dark()",
+	}),
+	mermaid: createMermaidPlugin({ render: renderMermaid }),
 };
+// Hooks run in key order over the whole HTML, so links become pills before
+// paragraphs gain their line breaks.
+const COMPONENTS = { a: sourceLinkHtml, p: softBreaksToBr, li: softBreaksToBr };
+// Raw HTML that models use inside markdown; Words drops every other tag.
+const ALLOWED_HTML = {
+	br: [],
+	sub: [],
+	sup: [],
+	kbd: [],
+	details: ["open"],
+	summary: [],
+};
+const ANIMATION = { animation: "fadeIn", duration: 220 } as const;
 
 export type MarkdownProps = {
 	children: string;
 	id?: string;
 	className?: string;
-	components?: Partial<Components>;
 	isAnimating?: boolean;
-};
-
-const HTTP_REGEX = /^https?:\/\//i;
-
-const INITIAL_COMPONENTS: Partial<Components> = {
-	a({ href, children, ...props }) {
-		const text = Children.toArray(children)
-			.map((c) => (typeof c === "string" ? c : ""))
-			.join("")
-			.trim();
-
-		if (href && text) {
-			const urlStr = String(href);
-			const isHttp = HTTP_REGEX.test(urlStr);
-			if (isHttp) {
-				return (
-					<Source href={urlStr}>
-						<SourceTrigger showFavicon />
-						<SourceContent description={""} title={text} />
-					</Source>
-				);
-			}
-		}
-
-		return (
-			<a href={href} rel="noopener noreferrer" target="_blank" {...props}>
-				{children}
-			</a>
-		);
-	},
 };
 
 function MarkdownComponent({
 	children,
 	id,
 	className,
-	components = INITIAL_COMPONENTS,
 	isAnimating = false,
 }: MarkdownProps) {
 	return (
-		<div className={cn("markdown-body", className)} id={id}>
-			<Streamdown
-				animated={STREAMDOWN_ANIMATION}
-				components={components}
-				isAnimating={isAnimating}
-				parseIncompleteMarkdown={true}
-				plugins={STREAMDOWN_PLUGINS}
-				remarkPlugins={REMARK_PLUGINS}
+		<div
+			className={cn("markdown-body whitespace-normal", className)}
+			id={id}
+		>
+			{/* A render error shows the raw text instead of breaking the whole chat. */}
+			<CatchBoundary
+				errorComponent={() => (
+					<div className="whitespace-pre-wrap">{children}</div>
+				)}
+				getResetKey={() => children}
 			>
-				{children}
-			</Streamdown>
+				<SourceHoverCard>
+					<WordsMarkdown
+						allowedHtml={ALLOWED_HTML}
+						animated={ANIMATION}
+						cjk={true}
+						components={COMPONENTS}
+						isAnimating={isAnimating}
+						lineNumbers={false}
+						math={true}
+						plugins={PLUGINS}
+					>
+						{normalizeMath(children)}
+					</WordsMarkdown>
+				</SourceHoverCard>
+			</CatchBoundary>
 		</div>
 	);
 }

@@ -1,9 +1,8 @@
 @import "tailwindcss";
+@import "@pierre/words/styles.css" layer(components);
 
 @plugin "tailwindcss-animate";
 @plugin "@tailwindcss/typography";
-
-@source "../node_modules/streamdown/dist/*.js";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -282,49 +281,32 @@ samp {
   scrollbar-gutter: stable both-edges;
 }
 
-@layer utilities {
-  /* Streamdown 2.1.0 can render a trailing empty line row in fenced code blocks. */
-  [data-streamdown="code-block-body"] code > span:last-child:not(:has(span)),
-  [data-streamdown="code-block-body"] code > span:last-child:has(
-      > span:only-child:empty
-    ) {
-    display: none;
+/* Chat markdown, rendered by @pierre/words; its stylesheet is in the components layer. */
+@layer components {
+  .markdown-body [data-markdown="code-block"] pre {
+    max-height: none;
   }
 
-  /* Keep Streamdown Mermaid fullscreen above app chrome (sidebar/input/header). */
-  [data-streamdown="mermaid-block"] .fixed.inset-0 {
-    z-index: 120 !important;
+  .markdown-body [data-markdown="code-header"] {
+    font-family: var(--font-mono);
   }
 
-  .markdown-body .katex {
-    font-size: 1.1em;
+  /* Wide formulas scale down to fit instead of overflowing the message. */
+  .markdown-body [data-markdown="math-display"] {
+    max-width: 100%;
+    height: auto;
   }
 
-  .markdown-body .katex-display {
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding-top: 0.5em;
-    padding-bottom: 0.5em;
-    margin-top: 1em;
-    margin-bottom: 1em;
-  }
-
-  .markdown-body .katex-display > .katex {
-    font-size: 1.21em;
-  }
-
-  .markdown-body .katex-display > .katex > .katex-html {
-    display: block;
-    position: relative;
-  }
-
-  .markdown-body .katex-display > .katex > .katex-html > .katex-tag {
-    position: absolute;
-    right: 0;
-  }
-  /* Fix inline code background for better theme compatibility */
-  .markdown-body .rounded-sm.bg-primary-foreground.px-1.font-mono.text-sm {
-    background-color: hsl(var(--muted)) !important;
+  .markdown-body [data-markdown="mermaid"] {
+    --pele-bg: transparent;
+    --pele-fg: var(--foreground);
+    --pele-muted: var(--muted-foreground);
+    --pele-line: var(--muted-foreground);
+    --pele-surface: var(--muted);
+    --pele-surface-alt: var(--secondary);
+    --pele-border: var(--border);
+    --pele-accent: var(--primary);
+    --pele-font: var(--font-sans);
   }
 }
 

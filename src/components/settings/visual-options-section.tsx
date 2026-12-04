@@ -1,8 +1,19 @@
-import { CodeBlock, CodeBlockCode } from "@/components/prompt-kit/code-block";
+import { MessageContent } from "@/components/prompt-kit/message";
 import { Label } from "@/components/ui/label";
 import { ThemeFontControls } from "@/components/ui/theme-font-controls";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import { useEditorStore } from "@/lib/store/editor-store";
+
+// Rendered by the chat's markdown renderer, so the preview matches real replies.
+const ASSISTANT_PREVIEW = `Sure, here you go:
+
+\`\`\`python
+def greet(name):
+    print(f"Hello, {name}!")
+
+if __name__ == "__main__":
+    greet("world")
+\`\`\``;
 
 export function VisualOptionsSection() {
   const themeState = useEditorStore((state) => state.themeState);
@@ -47,23 +58,9 @@ export function VisualOptionsSection() {
                   </div>
                 </div>
                 {/* Assistant message (left aligned) */}
-                <div className="mt-4">
-                  <div className="mb-2 font-sans leading-relaxed">Sure, here you go:</div>
-                  <div className="relative flex w-full flex-col pt-9">
-                    <div className="absolute inset-x-0 top-0 flex h-9 items-center rounded-t bg-secondary px-4 py-2 text-secondary-foreground text-sm">
-                      <span className="font-mono lowercase">python</span>
-                    </div>
-                    <CodeBlock className="not-prose border-none bg-transparent p-0 shadow-none">
-                      <CodeBlockCode
-                        className="[&_code]:!font-mono [&_pre]:!bg-transparent [&_pre]:!font-mono font-mono text-sm [&_pre]:overflow-auto [&_pre]:px-4 [&_pre]:py-4"
-                        code={
-                          'def greet(name):\n    print(f"Hello, {name}!")\n\nif __name__ == "__main__":\n    greet("world")'
-                        }
-                        language="python"
-                      />
-                    </CodeBlock>
-                  </div>
-                </div>
+                <MessageContent className="mt-4 bg-transparent p-0 font-sans leading-relaxed" markdown>
+                  {ASSISTANT_PREVIEW}
+                </MessageContent>
               </div>
             </div>
           </div>
