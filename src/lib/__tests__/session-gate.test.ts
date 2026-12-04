@@ -62,9 +62,10 @@ describe(createSessionGate, () => {
     const auth = guestAuth();
     const onResolved = vi.fn<() => void>();
 
-    void gate.ensure(auth).then(() => {
+    void (async () => {
+      await gate.ensure(auth);
       onResolved();
-    });
+    })();
     await flush();
     expect(onResolved).not.toHaveBeenCalled();
 
@@ -81,9 +82,10 @@ describe(createSessionGate, () => {
     const auth = guestAuth();
     const onResolved = vi.fn<() => void>();
 
-    void gate.ensure(auth).then(() => {
+    void (async () => {
+      await gate.ensure(auth);
       onResolved();
-    });
+    })();
     await flush();
     // signIn has resolved, but the websocket is not authenticated yet
     gate.update(UNCONFIRMED);
@@ -235,9 +237,10 @@ describe(createSessionGate, () => {
 
     // Convex Auth keeps a stored token it has no refresh token for
     gate.update(UNCONFIRMED);
-    void gate.ensure(auth).then(() => {
+    void (async () => {
+      await gate.ensure(auth);
       onResolved();
-    });
+    })();
     await flush();
     expect(auth.signOut).toHaveBeenCalledOnce();
     // Signing in now would swap tokens without Convex noticing

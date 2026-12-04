@@ -117,23 +117,20 @@ export const AccountSettingsPage = () => {
 
   const confirmDeleteAccount = useCallback(async () => {
     setIsDeleting(true);
-    await deleteAccount({})
-      .then(async () => {
-        await signOut();
-        toast({ title: "Account deleted", status: "success" });
-        void router.navigate({ to: "/" });
-      })
-      .catch((error: unknown) => {
-        console.error("Failed to delete account:", error);
-        toast({
-          title: "Failed to delete account",
-          status: "error",
-        });
-      })
-      .finally(() => {
-        setIsDeleting(false);
-        setShowDeleteAccountDialog(false);
+    try {
+      await deleteAccount({});
+      await signOut();
+      toast({ title: "Account deleted", status: "success" });
+      void router.navigate({ to: "/" });
+    } catch (error: unknown) {
+      console.error("Failed to delete account:", error);
+      toast({
+        title: "Failed to delete account",
+        status: "error",
       });
+    }
+    setIsDeleting(false);
+    setShowDeleteAccountDialog(false);
   }, [deleteAccount, signOut, router]);
 
   const subscriptionButton = (

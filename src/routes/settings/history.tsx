@@ -109,20 +109,18 @@ const formatDateLines = (timestamp?: number | null) => {
 
 // Copies a chat's public share link to the clipboard
 const copyShareLink = async (chatId: Id<"chats">) => {
-  await navigator.clipboard
-    .writeText(`${APP_BASE_URL}/share/${chatId}`)
-    .then(() => {
-      toast({
-        title: "Link copied",
-        status: "success",
-      });
-    })
-    .catch(() => {
-      toast({
-        title: "Failed to copy link",
-        status: "error",
-      });
+  try {
+    await navigator.clipboard.writeText(`${APP_BASE_URL}/share/${chatId}`);
+    toast({
+      title: "Link copied",
+      status: "success",
     });
+  } catch {
+    toast({
+      title: "Failed to copy link",
+      status: "error",
+    });
+  }
 };
 
 const useHistorySettingsPageView = () => {
@@ -502,17 +500,14 @@ const useHistorySettingsPageView = () => {
     }
 
     dispatch({ type: "SET_DELETING_ALL", value: true });
-    await deleteAllChats({})
-      .then(() => {
-        toast({ title: "All chats deleted", status: "success" });
-      })
-      .catch(() => {
-        toast({ title: "Failed to delete chats", status: "error" });
-      })
-      .finally(() => {
-        dispatch({ type: "CLOSE_DELETE_ALL" });
-        dispatch({ type: "SET_DELETING_ALL", value: false });
-      });
+    try {
+      await deleteAllChats({});
+      toast({ title: "All chats deleted", status: "success" });
+    } catch {
+      toast({ title: "Failed to delete chats", status: "error" });
+    }
+    dispatch({ type: "CLOSE_DELETE_ALL" });
+    dispatch({ type: "SET_DELETING_ALL", value: false });
   };
 
   const confirmRevoke = async () => {
@@ -520,19 +515,16 @@ const useHistorySettingsPageView = () => {
       return;
     }
     dispatch({ type: "SET_REVOKING", value: true });
-    await unpublishChat({ chatId: revokeChatId })
-      .then(() => {
-        toast({
-          title: "Conversation unshared",
-          status: "success",
-        });
-      })
-      .catch(() => {
-        toast({ title: "Failed to unshare", status: "error" });
-      })
-      .finally(() => {
-        dispatch({ type: "REVOKE_DONE" });
+    try {
+      await unpublishChat({ chatId: revokeChatId });
+      toast({
+        title: "Conversation unshared",
+        status: "success",
       });
+    } catch {
+      toast({ title: "Failed to unshare", status: "error" });
+    }
+    dispatch({ type: "REVOKE_DONE" });
   };
 
   const renderChatsList = () => {

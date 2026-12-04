@@ -428,17 +428,14 @@ export const ApiKeysSettingsPage = () => {
       dispatch({ type: "SET_VALIDATION_ERROR", provider, error: "" });
       dispatch({ type: "SET_VALIDATING", provider, value: true });
 
-      await saveApiKey({ provider, key })
-        .then(() => {
-          toast({ title: "API key saved", status: "success" });
-          dispatch({ type: "SET_INPUT", provider, value: "" });
-        })
-        .catch(() => {
-          toast({ title: "Failed to save key", status: "error" });
-        })
-        .finally(() => {
-          dispatch({ type: "SET_VALIDATING", provider, value: false });
-        });
+      try {
+        await saveApiKey({ provider, key });
+        toast({ title: "API key saved", status: "success" });
+        dispatch({ type: "SET_INPUT", provider, value: "" });
+      } catch {
+        toast({ title: "Failed to save key", status: "error" });
+      }
+      dispatch({ type: "SET_VALIDATING", provider, value: false });
     },
     [saveApiKey, inputValues]
   );
@@ -478,16 +475,13 @@ export const ApiKeysSettingsPage = () => {
       return;
     }
     dispatch({ type: "SET_DELETING", value: true });
-    await deleteApiKey({ provider: providerToDelete })
-      .then(() => {
-        toast({ title: "API key deleted", status: "success" });
-      })
-      .catch(() => {
-        toast({ title: "Failed to delete key", status: "error" });
-      })
-      .finally(() => {
-        dispatch({ type: "DELETE_DONE" });
-      });
+    try {
+      await deleteApiKey({ provider: providerToDelete });
+      toast({ title: "API key deleted", status: "success" });
+    } catch {
+      toast({ title: "Failed to delete key", status: "error" });
+    }
+    dispatch({ type: "DELETE_DONE" });
   }, [deleteApiKey, providerToDelete]);
 
   const handleToggle = useCallback(
