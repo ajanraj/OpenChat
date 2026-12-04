@@ -253,17 +253,15 @@ const useModelsSettingsPageView = () => {
     u.searchParams.set("model", id);
     u.searchParams.set("q", "%s");
     const searchUrl = u.toString().replace("%25s", "%s");
-    await navigator.clipboard
-      .writeText(searchUrl)
-      .then(() => {
-        setCopied(id);
-        setTimeout(() => {
-          setCopied((prev) => (prev === id ? null : prev));
-        }, 1000);
-      })
-      .catch(() => {
-        toast.error("Failed to copy to clipboard. Please try again.");
-      });
+    try {
+      await navigator.clipboard.writeText(searchUrl);
+      setCopied(id);
+      setTimeout(() => {
+        setCopied((prev) => (prev === id ? null : prev));
+      }, 1000);
+    } catch {
+      toast.error("Failed to copy to clipboard. Please try again.");
+    }
   };
 
   return (

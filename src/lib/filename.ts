@@ -51,8 +51,8 @@ export const sanitizeAndValidateFileName = (input: string): string => {
   // Remove control chars and forbidden punctuation
   const noCtrl = stripControlChars(normalized);
   const cleaned = noCtrl
-    .replace(INVALID_FILENAME_PUNCT, "_")
-    .replace(WHITESPACE_RE, " ");
+    .replaceAll(INVALID_FILENAME_PUNCT, "_")
+    .replaceAll(WHITESPACE_RE, " ");
   // Disallow names that are just dots or empty after cleaning
   let candidate = cleaned.replace(JUST_DOTS_RE, "").trim();
   if (candidate.length === 0) {
@@ -67,8 +67,8 @@ export const sanitizeAndValidateFileName = (input: string): string => {
   const ext = hasExt ? candidate.slice(lastDot + 1).trim() : "";
 
   // Trim trailing dots/spaces from base and ext FIRST
-  let safeBase = base.replace(TRAILING_SPACES_DOTS_RE, "");
-  const safeExt = ext.replace(TRAILING_SPACES_DOTS_RE, "");
+  let safeBase = base.replaceAll(TRAILING_SPACES_DOTS_RE, "");
+  const safeExt = ext.replaceAll(TRAILING_SPACES_DOTS_RE, "");
 
   // If trimming yields empty string, set to 'file' before reserved-name check
   if (safeBase.length === 0) {

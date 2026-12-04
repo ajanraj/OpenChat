@@ -118,17 +118,14 @@ export const AttachmentsSettingsPage = () => {
     if (!attachmentToDelete) {
       return;
     }
-    await deleteAttachments({ attachmentIds: [attachmentToDelete] })
-      .then(() => {
-        toast({ title: "Attachment deleted", status: "success" });
-      })
-      .catch(() => {
-        toast({ title: "Failed to delete attachment", status: "error" });
-      })
-      .finally(() => {
-        setShowDeleteSingleDialog(false);
-        setAttachmentToDelete(null);
-      });
+    try {
+      await deleteAttachments({ attachmentIds: [attachmentToDelete] });
+      toast({ title: "Attachment deleted", status: "success" });
+    } catch {
+      toast({ title: "Failed to delete attachment", status: "error" });
+    }
+    setShowDeleteSingleDialog(false);
+    setAttachmentToDelete(null);
   };
 
   const totalSize = attachments?.reduce(
