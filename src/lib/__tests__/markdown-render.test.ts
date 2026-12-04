@@ -107,7 +107,8 @@ describe(normalizeMath, () => {
   });
 
   it("leaves autolink destinations alone", () => {
-    const source = "See https://example.com/$docs and <https://example.com/$x>";
+    const source =
+      "See https://example.com/$docs, <https://example.com/$x>, www.example.com/$q and ftp://x.org/$y";
     expect(normalizeMath(source)).toBe(source);
   });
 

@@ -9,7 +9,7 @@ const FENCE_OPEN = /^(?<fence>`{3,}|~{3,})/u;
 // keep their dollars; math is rewritten as a whole and never spans a backtick,
 // so `$$` inside inline code cannot close it.
 const SPANS =
-  /(?<![\\`])(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|\$\$(?:\\\$|[^$`])+?\$\$|<[a-z][a-z\d+.-]*:[^\s<>]*>|\bhttps?:\/\/[^\s<]+/giu;
+  /(?<![\\`])(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|\$\$(?:\\\$|[^$`])+?\$\$|<[a-z][a-z\d+.-]*:[^\s<>]*>|\b(?:(?:https?|ftp):\/\/|www\.)[^\s<]+/giu;
 // An escaped dollar, a closed `$$tex$$` without backticks, or a lone dollar.
 const DOLLAR = /\\\$|\$\$(?<tex>(?:\\\$|[^$`])+?)\$\$|\$/gu;
 const WHOLE_LINE_DISPLAY = /^\$\$(?:\\\$|[^$])+\$\$$/u;
