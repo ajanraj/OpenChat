@@ -25,6 +25,7 @@ import type * as lib_fileUploadModels from "../lib/fileUploadModels.js";
 import type * as lib_rateLimitConstants from "../lib/rateLimitConstants.js";
 import type * as lib_sanitization_helper from "../lib/sanitization_helper.js";
 import type * as lib_schedule_helper from "../lib/schedule_helper.js";
+import type * as lib_sequence from "../lib/sequence.js";
 import type * as messages from "../messages.js";
 import type * as profiles from "../profiles.js";
 import type * as rateLimiter from "../rateLimiter.js";
@@ -70,6 +71,7 @@ declare const fullApi: ApiFromModules<{
   "lib/rateLimitConstants": typeof lib_rateLimitConstants;
   "lib/sanitization_helper": typeof lib_sanitization_helper;
   "lib/schedule_helper": typeof lib_schedule_helper;
+  "lib/sequence": typeof lib_sequence;
   messages: typeof messages;
   profiles: typeof profiles;
   rateLimiter: typeof rateLimiter;
