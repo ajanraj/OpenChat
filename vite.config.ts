@@ -72,12 +72,7 @@ const config = defineConfig({
   ],
   // Fix for packages with ESM directory imports during SSR
   ssr: {
-    noExternal: [
-      "streamdown",
-      /@streamdown\/.*/u,
-      /@phosphor-icons\/.*/u,
-      /@ridemountainpig\/.*/u,
-    ],
+    noExternal: [/@phosphor-icons\/.*/u, /@ridemountainpig\/.*/u],
   },
   // Pre-bundle icon packages for faster dev server startup
   optimizeDeps: {
@@ -85,24 +80,11 @@ const config = defineConfig({
       "@phosphor-icons/react",
       "lucide-react",
       "@ridemountainpig/svgl-react",
-      "@shikijs/core",
-      "katex",
-      "lodash-es",
-      "react-markdown",
-      "rehype-katex",
-      "rehype-raw",
-      "remark-cjk-friendly",
-      "remark-gfm",
-      "remark-math",
       "swr",
-      "unist-util-visit",
-      "mermaid",
-      "@braintree/sanitize-url",
-      "@streamdown/code",
-      "@streamdown/mermaid",
-      "es-toolkit",
-      "es-toolkit/compat",
-      "marked",
+      "@pierre/words/react",
+      "@pierre/words/highlights",
+      "@pierre/words/mermaid",
+      "pele",
     ],
   },
 });

@@ -1,132 +1,149 @@
-import { createContext, useContext } from "react";
+import { useRef, useState } from "react";
+import type { FocusEvent, PointerEvent, ReactNode } from "react";
 import {
-	HoverCard,
-	HoverCardContent,
-	HoverCardTrigger,
-} from "@/components/ui/hover-card";
-import { cn } from "@/lib/utils";
+	Popover,
+	PopoverAnchor,
+	PopoverContent,
+} from "@/components/ui/popover";
+import { faviconUrl } from "@/lib/markdown-render";
 
-// Favicon cache and helper component
-const FAVICON_CACHE = new Map<string, string>();
+const OPEN_DELAY_MS = 150;
+// Time to move the pointer from a pill onto its card before the card closes.
+const CLOSE_DELAY_MS = 100;
 
-function Favicon({ domain, size = 16 }: { domain: string; size?: number }) {
-	const src = `https://www.google.com/s2/favicons?domain=${domain}&sz=${size}`;
-	// The Map exists mainly to avoid rebuilding strings; the browser does the real caching
-	if (!FAVICON_CACHE.has(domain)) {
-		FAVICON_CACHE.set(domain, src);
-	}
-	return (
-		<img
-			alt="favicon"
-			className="rounded-full"
-			height={size}
-			width={size}
-			loading="lazy"
-			decoding="async"
-			referrerPolicy="no-referrer"
-			src={FAVICON_CACHE.get(domain) ?? src}
-		/>
-	);
-}
+const pillFrom = (target: EventTarget | null): HTMLAnchorElement | null =>
+	target instanceof Element
+		? target.closest<HTMLAnchorElement>("a[data-source]")
+		: null;
 
-const SourceContext = createContext<{
-	href: string;
-	domain: string;
-} | null>(null);
-
-function useSourceContext() {
-	const ctx = useContext(SourceContext);
-	if (!ctx) throw new Error("Source.* must be used inside <Source>");
-	return ctx;
-}
-
-export type SourceProps = {
-	href: string;
-	children: React.ReactNode;
+export type SourceHoverCardProps = {
+	children: ReactNode;
 };
 
-export function Source({ href, children }: SourceProps) {
+/**
+ * Shows one hover card for whichever citation pill (`a[data-source]`, written
+ * by `sourceLinkHtml`) inside `children` is hovered or focused. Markdown is
+ * rendered as HTML, so the pills are plain elements and the card is anchored
+ * to them through event delegation. The card stays open while the pointer is
+ * on it, so its content can be hovered (WCAG 1.4.13).
+ */
+export function SourceHoverCard({ children }: SourceHoverCardProps) {
+	const [pill, setPill] = useState<HTMLAnchorElement | null>(null);
+	// One pending open or close at a time.
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+	const keepOpen = () => clearTimeout(timer.current);
+
+	const close = () => {
+		clearTimeout(timer.current);
+		setPill(null);
+	};
+
+	// Pointer leave closes the card, unless its pill has focus; blur closes that one.
+	const scheduleClose = () => {
+		clearTimeout(timer.current);
+		if (pill !== null && pill === document.activeElement) {
+			return;
+		}
+		timer.current = setTimeout(() => setPill(null), CLOSE_DELAY_MS);
+	};
+
+	const handlePointerOver = (event: PointerEvent<HTMLDivElement>) => {
+		const target = pillFrom(event.target);
+		if (target === null) {
+			return;
+		}
+		clearTimeout(timer.current);
+		if (target !== pill) {
+			timer.current = setTimeout(() => setPill(target), OPEN_DELAY_MS);
+		}
+	};
+
+	const handlePointerOut = (event: PointerEvent<HTMLDivElement>) => {
+		const from = pillFrom(event.target);
+		if (from !== null && from !== pillFrom(event.relatedTarget)) {
+			scheduleClose();
+		}
+	};
+
+	const handleFocus = (event: FocusEvent<HTMLDivElement>) => {
+		const target = pillFrom(event.target);
+		if (target !== null) {
+			clearTimeout(timer.current);
+			setPill(target);
+		}
+	};
+
 	let domain = "";
-	try {
-		domain = new URL(href).hostname;
-	} catch {
-		domain = href.split("/").pop() || href;
+	if (pill !== null) {
+		try {
+			domain = new URL(pill.href).hostname;
+		} catch {
+			domain = pill.href;
+		}
 	}
 
 	return (
-		<SourceContext.Provider value={{ href, domain }}>
-			<HoverCard closeDelay={0} openDelay={150}>
+		<Popover
+			onOpenChange={(open) => {
+				if (!open) {
+					close();
+				}
+			}}
+			open={pill !== null}
+		>
+			<PopoverAnchor virtualRef={{ current: pill }} />
+			{/* Delegates hover and focus from the pills, which are the interactive elements. */}
+			<div
+				onBlur={close}
+				onFocus={handleFocus}
+				onPointerOut={handlePointerOut}
+				onPointerOver={handlePointerOver}
+			>
 				{children}
-			</HoverCard>
-		</SourceContext.Provider>
-	);
-}
-
-export type SourceTriggerProps = {
-	label?: string | number;
-	showFavicon?: boolean;
-	className?: string;
-};
-
-export function SourceTrigger({
-	label,
-	showFavicon = false,
-	className,
-}: SourceTriggerProps) {
-	const { href, domain } = useSourceContext();
-	const labelToShow = label ?? domain.replace("www.", "");
-
-	return (
-		<HoverCardTrigger asChild>
-			<a
-				className={cn(
-					"inline-flex h-5 max-w-32 items-center gap-1 overflow-hidden rounded-full bg-muted py-0 text-muted-foreground text-xs leading-none no-underline transition-colors duration-150 hover:bg-muted-foreground/30 hover:text-primary",
-					showFavicon ? "pr-2 pl-1" : "px-1",
-					className,
-				)}
-				href={href}
-				rel="noopener noreferrer"
-				target="_blank"
+			</div>
+			<PopoverContent
+				align="start"
+				aria-label={pill?.dataset.title}
+				className="w-80 p-0 shadow-xs"
+				onCloseAutoFocus={(event) => event.preventDefault()}
+				// The wrapper's focus and blur handlers already follow focus between pills.
+				onFocusOutside={(event) => event.preventDefault()}
+				onOpenAutoFocus={(event) => event.preventDefault()}
+				onPointerEnter={keepOpen}
+				onPointerLeave={scheduleClose}
 			>
-				{showFavicon && <Favicon domain={domain} size={14} />}
-				<span className="truncate text-center font-normal">{labelToShow}</span>
-			</a>
-		</HoverCardTrigger>
-	);
-}
-
-export type SourceContentProps = {
-	title: string;
-	description: string;
-	className?: string;
-};
-
-export function SourceContent({
-	title,
-	description,
-	className,
-}: SourceContentProps) {
-	const { href, domain } = useSourceContext();
-
-	return (
-		<HoverCardContent className={cn("w-80 p-0 shadow-xs", className)}>
-			<a
-				className="flex flex-col gap-2 p-3"
-				href={href}
-				rel="noopener noreferrer"
-				target="_blank"
-			>
-				<div className="flex items-center gap-1.5">
-					<Favicon domain={domain} size={16} />
-					<div className="truncate text-primary text-sm">
-						{domain.replace("www.", "")}
+				{/* A pointer shortcut to the pill's link. Keyboard users already
+				    have the pill, so the card stays out of the tab order, and
+				    pressing it keeps focus on the pill so the card does not close
+				    before the click lands. */}
+				<a
+					className="flex flex-col gap-2 p-3"
+					href={pill?.href}
+					onMouseDown={(event) => event.preventDefault()}
+					rel="noopener noreferrer"
+					tabIndex={-1}
+					target="_blank"
+				>
+					<div className="flex items-center gap-1.5">
+						<img
+							alt=""
+							className="rounded-full"
+							decoding="async"
+							height={16}
+							referrerPolicy="no-referrer"
+							src={faviconUrl(domain, 16)}
+							width={16}
+						/>
+						<div className="truncate text-primary text-sm">
+							{domain.replace("www.", "")}
+						</div>
 					</div>
-				</div>
-				<div className="line-clamp-2 font-medium text-sm">{title}</div>
-				<div className="line-clamp-2 text-muted-foreground text-sm">
-					{description}
-				</div>
-			</a>
-		</HoverCardContent>
+					<div className="line-clamp-2 font-medium text-sm">
+						{pill?.dataset.title}
+					</div>
+				</a>
+			</PopoverContent>
+		</Popover>
 	);
 }
