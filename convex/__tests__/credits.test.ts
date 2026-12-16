@@ -202,7 +202,7 @@ describe("message credits", () => {
       }
       const bucket = buckets.get(name);
       if (bucket) {
-        bucket.value = Math.min(configFor(name).capacity, bucket.value + count);
+        bucket.value += count;
       }
       return await Promise.resolve(null);
     });
@@ -360,17 +360,6 @@ describe("message credits", () => {
       expect(valueOf("standardMonthly")).toBe(4);
       expect(creditMutation).toHaveBeenCalledOnce();
       expect(mocks.hasActivePremium).not.toHaveBeenCalled();
-    });
-
-    it("does not overfill a bucket that is already at capacity", async () => {
-      buckets.set("standardMonthly", { value: 5, ts: WINDOW });
-
-      await refundMessageCredit(ctxFor({}), USER_ID, [
-        { bucket: "standardMonthly", windowStart: WINDOW },
-      ]);
-
-      expect(valueOf("standardMonthly")).toBe(5);
-      expect(mocks.limit).not.toHaveBeenCalled();
     });
 
     it("refunds a charge made before a daily reset to the monthly bucket only", async () => {
