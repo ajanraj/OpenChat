@@ -17,8 +17,8 @@ import {
 import type { hasActivePremium } from "../stripe";
 
 /**
- * Run-lifecycle tests for scheduled tasks against an in-memory ctx
- * (convex-test is not installed, so handlers are called directly).
+ * Run-lifecycle unit tests call handlers directly with an in-memory ctx
+ * to inspect scheduler calls and task state without running background jobs.
  */
 
 const mocks = vi.hoisted(() => {
