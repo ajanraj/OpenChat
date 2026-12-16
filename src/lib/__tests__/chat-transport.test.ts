@@ -34,13 +34,9 @@ describe("chatTransport (DefaultChatTransport)", () => {
   it("sends the token current at request time, not when the transport was created", async () => {
     vi.stubGlobal("fetch", fetchMock);
 
-    // A signed-out visitor's first request would have no token...
-    await expect(sendAndReadAuthorization()).resolves.toBeNull();
-
-    // ...and after their guest sign-in, or a token refresh, the same transport sends the new one
-    setChatAuthToken("guest-token");
+    setChatAuthToken("google-session-token");
     await expect(sendAndReadAuthorization()).resolves.toBe(
-      "Bearer guest-token"
+      "Bearer google-session-token"
     );
 
     setChatAuthToken("refreshed-token");
@@ -48,4 +44,14 @@ describe("chatTransport (DefaultChatTransport)", () => {
       "Bearer refreshed-token"
     );
   });
+
+  it.each([null, ""])(
+    "does not contact the server when the token is %s",
+    async (token) => {
+      vi.stubGlobal("fetch", fetchMock);
+      setChatAuthToken(token);
+      await expect(sendAndReadAuthorization()).rejects.toThrow("Sign in");
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
 });

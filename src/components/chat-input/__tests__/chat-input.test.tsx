@@ -12,6 +12,7 @@ vi.mock("../select-model", () => ({ SelectModel: () => null }));
 vi.mock("../select-reasoning-effort", () => ({ SelectReasoningEffort: () => null }));
 
 type InputState = {
+	isUserAuthenticated?: boolean;
 	status?: ChatStatus;
 	isStartingChat?: boolean;
 	isSettingsLoading?: boolean;
@@ -25,6 +26,7 @@ function renderInput(initial: InputState) {
 	);
 	const input = ({
 		status = "ready",
+		isUserAuthenticated = true,
 		isStartingChat = false,
 		isSettingsLoading = false,
 		initialValue = "hello",
@@ -35,7 +37,7 @@ function renderInput(initial: InputState) {
 			isReasoningModel={false}
 			isSettingsLoading={isSettingsLoading}
 			isStartingChat={isStartingChat}
-			isUserAuthenticated={false}
+			isUserAuthenticated={isUserAuthenticated}
 			onFileRemoveAction={vi.fn()}
 			onFileUploadAction={vi.fn()}
 			onSelectModelAction={vi.fn()}
@@ -50,10 +52,30 @@ function renderInput(initial: InputState) {
 		/>
 	);
 	const { rerender } = render(input(initial), { wrapper: TooltipProvider });
-	const button = screen.getByRole<HTMLButtonElement>("button", { name: "Send message" });
+	const name = initial.isUserAuthenticated === false ? "Sign in to send" : "Send message";
+	const button = screen.getByRole<HTMLButtonElement>("button", {
+		name: initial.status === "streaming" || initial.status === "submitted" ? "Stop" : name,
+	});
 	const textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
 	return { button, textarea, stop, onSendAction, update: (next: InputState) => rerender(input(next)) };
 }
+
+describe("Signed-out chat input", () => {
+	it("announces the session check, then offers sign-in without requiring a draft", () => {
+		const { button, textarea, onSendAction, update } = renderInput({
+			isUserAuthenticated: false,
+			isSettingsLoading: true,
+			initialValue: "",
+		});
+		expect(button.disabled).toBe(true);
+		expect(textarea.placeholder).toBe("Checking your session…");
+		update({ isUserAuthenticated: false, initialValue: "" });
+		expect(button.disabled).toBe(false);
+		expect(textarea.placeholder).toBe("Sign in to send a message");
+		fireEvent.click(button);
+		expect(onSendAction).toHaveBeenCalledExactlyOnceWith("", { enableSearch: false });
+	});
+});
 
 describe("ChatInput while a new chat starts", () => {
 	it("holds the typed message until the chat's request exists, while typing stays open", () => {
@@ -64,7 +86,7 @@ describe("ChatInput while a new chat starts", () => {
 		expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(false);
 		expect(onSendAction).not.toHaveBeenCalled();
 		expect(button.disabled).toBe(true);
-		// The spinner shows the guest session and chat are on their way, and screen readers hear it
+		// The spinner shows the chat and first response are on their way, and screen readers hear it
 		expect(button.getAttribute("aria-busy")).toBe("true");
 		expect(screen.getByRole("status").textContent).toBe("Starting your chat…");
 		fireEvent.click(button);
@@ -136,8 +158,9 @@ describe("ChatInput after a send", () => {
 	});
 
 	it("gives the message back when it didn't go out", async () => {
-		const { textarea, onSendAction } = renderInput({});
-		// e.g. the guest session couldn't start
+		const { textarea, button, onSendAction } = renderInput({ isUserAuthenticated: false });
+		expect(button.getAttribute("aria-label")).toBe("Sign in to send");
+		// The signed-out submit opens the dialog rather than sending.
 		onSendAction.mockResolvedValue(false);
 
 		fireEvent.keyDown(textarea, { key: "Enter" });

@@ -1,27 +1,51 @@
 import {
-  useAuthActions as useLegacyActions,
-  useAuthToken as useLegacyToken,
-} from "@convex-dev/auth-v1/react";
-import type { ConvexAuthActionsContext } from "@convex-dev/auth-v1/react";
-import { createContext, useContext } from "react";
+  useOauth,
+  useSignInWithGoogle,
+} from "@convex-dev/auth/methods/google/react";
+import { useState } from "react";
 
-export interface V2AuthState extends ConvexAuthActionsContext {
-  token: string | null;
-  oauthError: string | null;
-}
+import { api } from "@/convex/_generated/api";
 
-export const V2AuthContext = createContext<V2AuthState | null>(null);
+const startError = "Couldn't start Google sign-in. Please try again.";
 
-export const useAuthActions = (): ConvexAuthActionsContext => {
-  const legacy = useLegacyActions();
-  return useContext(V2AuthContext) ?? legacy;
+const getOAuthErrorMessage = (
+  flowError: ReturnType<typeof useOauth>["flowError"]
+): string | null => {
+  if (flowError === null) {
+    return null;
+  }
+  return flowError.error === "ACCESS_DENIED"
+    ? "Google sign-in was cancelled."
+    : "Google sign-in couldn't finish. Try again or go back.";
 };
 
-export const useAuthToken = (): string | null => {
-  const legacy = useLegacyToken();
-  const v2 = useContext(V2AuthContext);
-  return v2 === null ? legacy : v2.token;
-};
+/** All Google starts return to /auth, never a draft URL or Composio's /auth/callback. */
+export const useGoogleSignIn = () => {
+  const { signIn } = useSignInWithGoogle(api.auth_v2);
+  const { flowError } = useOauth();
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-export const useOAuthError = (): string | null =>
-  useContext(V2AuthContext)?.oauthError ?? null;
+  const start = async () => {
+    setIsConnecting(true);
+    setError(null);
+    try {
+      const result = await signIn({
+        redirectTo: new URL("/auth", window.location.origin).href,
+      });
+      if (result.status === "redirect") {
+        return;
+      }
+    } catch {
+      // A rejected start and a resolved SDK error both leave the user here.
+    }
+    setIsConnecting(false);
+    setError(startError);
+  };
+
+  return {
+    start,
+    isConnecting,
+    error: error ?? getOAuthErrorMessage(flowError),
+  };
+};

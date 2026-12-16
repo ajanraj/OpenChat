@@ -10,7 +10,6 @@
 
 import type * as account_deletion from "../account_deletion.js";
 import type * as api_keys from "../api_keys.js";
-import type * as auth from "../auth.js";
 import type * as auth_v2 from "../auth_v2.js";
 import type * as chats from "../chats.js";
 import type * as connectors from "../connectors.js";
@@ -24,6 +23,7 @@ import type * as lib_auth_helper from "../lib/auth_helper.js";
 import type * as lib_auth_identity from "../lib/auth_identity.js";
 import type * as lib_auth_profile from "../lib/auth_profile.js";
 import type * as lib_auth_v2_cleanup from "../lib/auth_v2_cleanup.js";
+import type * as lib_auth_v2_policy from "../lib/auth_v2_policy.js";
 import type * as lib_cleanup_helper from "../lib/cleanup_helper.js";
 import type * as lib_credits from "../lib/credits.js";
 import type * as lib_fileUploadModels from "../lib/fileUploadModels.js";
@@ -41,6 +41,7 @@ import type * as schema_chat from "../schema/chat.js";
 import type * as schema_chat_attachment from "../schema/chat_attachment.js";
 import type * as schema_connectors from "../schema/connectors.js";
 import type * as schema_feedback from "../schema/feedback.js";
+import type * as schema_legacy_auth from "../schema/legacy_auth.js";
 import type * as schema_message from "../schema/message.js";
 import type * as schema_profile from "../schema/profile.js";
 import type * as schema_scheduled_task from "../schema/scheduled_task.js";
@@ -61,7 +62,6 @@ import type {
 declare const fullApi: ApiFromModules<{
   account_deletion: typeof account_deletion;
   api_keys: typeof api_keys;
-  auth: typeof auth;
   auth_v2: typeof auth_v2;
   chats: typeof chats;
   connectors: typeof connectors;
@@ -75,6 +75,7 @@ declare const fullApi: ApiFromModules<{
   "lib/auth_identity": typeof lib_auth_identity;
   "lib/auth_profile": typeof lib_auth_profile;
   "lib/auth_v2_cleanup": typeof lib_auth_v2_cleanup;
+  "lib/auth_v2_policy": typeof lib_auth_v2_policy;
   "lib/cleanup_helper": typeof lib_cleanup_helper;
   "lib/credits": typeof lib_credits;
   "lib/fileUploadModels": typeof lib_fileUploadModels;
@@ -92,6 +93,7 @@ declare const fullApi: ApiFromModules<{
   "schema/chat_attachment": typeof schema_chat_attachment;
   "schema/connectors": typeof schema_connectors;
   "schema/feedback": typeof schema_feedback;
+  "schema/legacy_auth": typeof schema_legacy_auth;
   "schema/message": typeof schema_message;
   "schema/profile": typeof schema_profile;
   "schema/scheduled_task": typeof schema_scheduled_task;

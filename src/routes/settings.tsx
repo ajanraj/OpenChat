@@ -16,14 +16,7 @@ const SettingsLayout = () => {
       return;
     }
 
-    // Redirect unauthenticated users to login page
-    if (!user) {
-      void router.navigate({ to: "/auth" });
-      return;
-    }
-
-    // Redirect anonymous users to login page to upgrade their account
-    if (user.isAnonymous === true) {
+    if (!user || user.isAnonymous === true) {
       void router.navigate({ to: "/auth" });
     }
   }, [user, isLoading, router]);

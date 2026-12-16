@@ -511,7 +511,10 @@ export const startScheduledRun = internalMutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get("scheduled_tasks", args.taskId);
     if (task?.status === "active" || task?.status === "running") {
-      await claimRun(ctx, task, false);
+      const owner = await ctx.db.get("users", task.userId);
+      if (owner !== null && owner.isAnonymous !== true) {
+        await claimRun(ctx, task, false);
+      }
     }
     return null;
   },

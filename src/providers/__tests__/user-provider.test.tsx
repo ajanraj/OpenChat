@@ -1,4 +1,4 @@
-import type { useAuthActions } from "@convex-dev/auth-v1/react";
+import type { useAuthActions } from "@convex-dev/auth/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { useMutation } from "convex/react";
@@ -22,10 +22,9 @@ type CachedAnswer =
 
 const mocks = vi.hoisted(() => ({
   auth: { current: { isLoading: false, isAuthenticated: false } },
-  // The account the session's Convex Auth token was issued to
-  tokenUserId: { current: null as string | null },
+  // A synthetic session subject, never a user ID or a v1 composite.
+  session: { current: null as string | null },
   signOut: vi.fn<() => Promise<void>>().mockResolvedValue(),
-  ensureSession: vi.fn<() => Promise<void>>().mockResolvedValue(),
 }));
 
 vi.mock(import("convex/react"), async (importOriginal) => ({
@@ -34,19 +33,16 @@ vi.mock(import("convex/react"), async (importOriginal) => ({
   // Mutations are never called in these tests
   useMutation: vi.fn<typeof useMutation>(),
 }));
-vi.mock(import("@convex-dev/auth-v1/react"), async (importOriginal) => ({
+vi.mock(import("@convex-dev/auth/react"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAuthActions: () => ({
-    signIn: vi.fn<ReturnType<typeof useAuthActions>["signIn"]>(),
+    setSession: vi.fn<ReturnType<typeof useAuthActions>["setSession"]>(),
     signOut: mocks.signOut,
   }),
   useAuthToken: () =>
-    mocks.tokenUserId.current === null
+    mocks.session.current === null
       ? null
-      : `header.${btoa(JSON.stringify({ sub: `${mocks.tokenUserId.current}|sessions:1` }))}.signature`,
-}));
-vi.mock(import("@/hooks/use-ensure-session"), () => ({
-  useEnsureSession: () => mocks.ensureSession,
+      : `header.${btoa(JSON.stringify({ sub: mocks.session.current }))}.signature`,
 }));
 
 // A real query cache. Nothing fetches: tests seed each query's answer with `answer`, and like
@@ -60,12 +56,12 @@ const answer = (name: string, data: CachedAnswer) => {
 };
 
 const answerSession = (user: MockUser | null) => {
-  const active = mocks.tokenUserId.current;
-  const prior = user?._id ?? active;
+  const active = mocks.session.current;
+  const prior = user?._id.replace("users:", "sessions:") ?? active;
   if (prior === null) {
     return;
   }
-  const subject = `${prior}|sessions:1`;
+  const subject = prior;
   queryClient.setQueryData(
     ["convexQuery", "users:getCurrentSessionUser", { sessionSubject: subject }],
     user === null ? null : { sessionSubject: subject, user }
@@ -83,13 +79,16 @@ const renderUser = () => renderHook(() => useUser(), { wrapper: Wrapper });
 describe("UserProvider loading", () => {
   beforeEach(() => {
     mocks.auth.current = { isLoading: false, isAuthenticated: false };
-    mocks.tokenUserId.current = null;
+    mocks.session.current = null;
     mocks.signOut.mockClear();
     queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: { queries: { retry: false, queryFn: () => null } },
     });
-    // getCurrentUser has answered: no user
-    answerSession(null);
+    // Resolve account settings immediately unless a test supplies its own.
+    answer("users:userHasPremium", false);
+    answer("users:getRateLimitStatus", null);
+    answer("api_keys:getApiKeys", []);
+    answer("connectors:listUserConnectors", []);
   });
 
   afterEach(() => {
@@ -97,7 +96,7 @@ describe("UserProvider loading", () => {
     vi.unstubAllGlobals();
   });
 
-  const guest = { _id: "users:1", isAnonymous: true };
+  const member = { _id: "users:1", isAnonymous: false };
 
   it.each([
     {
@@ -109,11 +108,11 @@ describe("UserProvider loading", () => {
       isLoading: false,
     },
     {
-      state: "a guest's session",
+      state: "a confirmed Google session",
       isAuthenticated: true,
-      token: "users:1",
-      cached: guest,
-      user: guest,
+      token: "sessions:1",
+      cached: member,
+      user: member,
       isLoading: false,
     },
     {
@@ -121,7 +120,7 @@ describe("UserProvider loading", () => {
       // /settings and /tasks would otherwise send a returning user to /auth
       state: "a confirmed session whose user hasn't arrived",
       isAuthenticated: true,
-      token: "users:1",
+      token: "sessions:1",
       cached: null,
       user: null,
       isLoading: true,
@@ -131,16 +130,16 @@ describe("UserProvider loading", () => {
       state: "a session that ended while its user is still cached",
       isAuthenticated: false,
       token: null,
-      cached: guest,
+      cached: member,
       user: null,
       isLoading: false,
     },
     {
-      // e.g. a guest's session confirmed on a reconnect, before the cache catches up
+      // e.g. a session confirmed on a reconnect, before the cache catches up
       state: "a new session while the previous account's user is still cached",
       isAuthenticated: true,
-      token: "users:2",
-      cached: guest,
+      token: "sessions:2",
+      cached: member,
       user: null,
       isLoading: true,
     },
@@ -148,7 +147,7 @@ describe("UserProvider loading", () => {
     "reports $state",
     ({ isAuthenticated, token, cached, user, isLoading }) => {
       mocks.auth.current = { isLoading: false, isAuthenticated };
-      mocks.tokenUserId.current = token;
+      mocks.session.current = token;
       answerSession(cached);
 
       const { result } = renderUser();
@@ -158,22 +157,34 @@ describe("UserProvider loading", () => {
     }
   );
 
+  it("never exposes a retained anonymous row or enables its capabilities", () => {
+    mocks.auth.current = { isLoading: false, isAuthenticated: true };
+    mocks.session.current = "sessions:1";
+    answerSession({ _id: "users:1", isAnonymous: true });
+    answer("users:userHasPremium", true);
+
+    const { result } = renderUser();
+
+    expect(result.current.user).toBeNull();
+    expect(result.current.hasPremium).toBeFalsy();
+  });
+
   it("waits on a confirmed session's user however long it takes, and never signs it out", () => {
     vi.useFakeTimers();
     // e.g. a reconnect confirmed the session and the connection dropped before the user's answer
     mocks.auth.current = { isLoading: false, isAuthenticated: true };
-    mocks.tokenUserId.current = "users:1";
+    mocks.session.current = "sessions:1";
     const { result } = renderUser();
 
     act(() => {
       vi.advanceTimersByTime(60 * 60 * 1000);
     });
-    // Signing out a guest would lose the account
+    // A stalled profile query is not a sign-out signal
     expect(mocks.signOut).not.toHaveBeenCalled();
     expect(result.current.isLoading).toBeTruthy();
 
     act(() => {
-      answerSession({ _id: "users:1", isAnonymous: true });
+      answerSession({ _id: "users:1", isAnonymous: false });
       // TanStack notifies observers on a timer
       vi.advanceTimersByTime(0);
     });
@@ -181,7 +192,7 @@ describe("UserProvider loading", () => {
     expect(result.current.isLoading).toBeFalsy();
     expect(result.current.user).toStrictEqual({
       _id: "users:1",
-      isAnonymous: true,
+      isAnonymous: false,
     });
   });
 
@@ -205,7 +216,7 @@ describe("UserProvider loading", () => {
       { _id: "user_api_keys:1", provider: "openai" },
     ]);
     mocks.auth.current = { isLoading: false, isAuthenticated: true };
-    mocks.tokenUserId.current = "users:1";
+    mocks.session.current = "sessions:1";
     answerSession({ _id: "users:1", isAnonymous: false });
     const { result, rerender } = renderUser();
     /** The account data the session ending must drop. */
@@ -220,10 +231,9 @@ describe("UserProvider loading", () => {
       hasOpenAI: true,
     });
 
-    // Still cached, but not the signed-out visitor's: the exhausted limit would send them to
-    // sign-in instead of starting a guest
+    // A signed-out visitor must not see the previous account’s exhausted credits.
     mocks.auth.current = { isLoading: false, isAuthenticated: false };
-    mocks.tokenUserId.current = null;
+    mocks.session.current = null;
     rerender();
 
     expect(result.current.rateLimitStatus).toBeUndefined();
@@ -258,8 +268,8 @@ describe("UserProvider loading", () => {
       premium: null,
     });
     mocks.auth.current = { isLoading: false, isAuthenticated: true };
-    mocks.tokenUserId.current = "users:1";
-    answerSession(guest);
+    mocks.session.current = "sessions:1";
+    answerSession(member);
     const { result } = renderUser();
     expect(result.current.rateLimitStatus?.effectiveRemaining).toBe(0);
 
@@ -294,8 +304,8 @@ describe("UserProvider loading", () => {
       premium: null,
     });
     mocks.auth.current = { isLoading: false, isAuthenticated: true };
-    mocks.tokenUserId.current = "users:1";
-    answerSession(guest);
+    mocks.session.current = "sessions:1";
+    answerSession(member);
     const { result } = renderUser();
     expect(result.current.rateLimitStatus?.effectiveRemaining).toBe(0);
 
@@ -317,18 +327,18 @@ describe("UserProvider loading", () => {
     const reload = vi.fn<() => void>();
     vi.stubGlobal("location", { reload });
     mocks.auth.current = { isLoading: false, isAuthenticated: true };
-    mocks.tokenUserId.current = "users:1";
+    mocks.session.current = "sessions:1";
     const { rerender } = renderUser();
 
-    // A sign-out, then a new guest: Convex Auth reconnects as each, so nothing reloads
-    mocks.tokenUserId.current = null;
+    // A sign-out, then another sign-in: Convex Auth reconnects as each, so nothing reloads
+    mocks.session.current = null;
     rerender();
-    mocks.tokenUserId.current = "users:2";
+    mocks.session.current = "sessions:2";
     rerender();
     expect(reload).not.toHaveBeenCalled();
 
     // Straight to another account: this tab's connection would stay on the previous one
-    mocks.tokenUserId.current = "users:3";
+    mocks.session.current = "sessions:3";
     rerender();
     expect(reload).toHaveBeenCalledOnce();
   });

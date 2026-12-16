@@ -37,8 +37,8 @@ const homeBody = async (): Promise<string> => {
     ),
     "## Get started",
     [
-      `- ${mdLink("Start a chat", absoluteUrl("/"))}: no account needed to try it`,
-      `- ${mdLink("Sign in with Google", absoluteUrl("/auth"))}: raises your daily message limit`,
+      `- ${mdLink("Browse OpenChat", absoluteUrl("/"))}: explore the available models`,
+      `- ${mdLink("Sign in with Google", absoluteUrl("/auth"))}: send messages and save conversations`,
       `- ${mdLink("Source code on GitHub", GITHUB_REPO_URL)}: ${APP_NAME} is open source and self-hostable`,
     ].join("\n"),
   ].join("\n\n");
@@ -57,7 +57,7 @@ const rawBody = (load: () => Promise<{ default: string }>) => async () => {
 const MARKDOWN_PAGES = {
   "/": {
     title: APP_NAME,
-    summary: `The ${APP_NAME} home page, where you start a chat with any supported AI model. No account is needed to begin; signing in with Google raises the daily message limit.`,
+    summary: `The ${APP_NAME} home page, where you start a chat with any supported AI model. Browse without an account or sign in with Google to send messages.`,
     section: "core",
     body: homeBody,
   },

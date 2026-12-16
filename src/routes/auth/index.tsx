@@ -1,38 +1,21 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 
 import { HeaderGoBack } from "@/components/header-go-back";
 import { Button } from "@/components/ui/button";
 import { TextHoverEffect } from "@/components/ui/text-hover-effect";
-import {
-  useAuthActions,
-  useOAuthError,
-} from "@/integrations/convex/auth-hooks";
+import { useGoogleSignIn } from "@/integrations/convex/auth-hooks";
 import { APP_NAME } from "@/lib/config/constants";
+import { useUser } from "@/providers/user-provider";
 
 const LoginPage = () => {
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { user, isLoading } = useUser();
+  const { start, isConnecting, error } = useGoogleSignIn();
 
-  const { signIn } = useAuthActions();
-  const oauthError = useOAuthError();
-  const signInError = error ?? oauthError;
-
-  const handleSignInWithGoogle = async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-
-      await signIn("google");
-    } catch (error_: unknown) {
-      setIsLoading(false);
-      if (error_ instanceof Error) {
-        setError(error_.message);
-      } else {
-        setError("An unexpected error occurred. Please try again.");
-      }
-    }
-  };
+  // The SDK finishes the callback before Convex confirms the session and the
+  // server resolves the account. Never redirect on a URL parameter alone.
+  if (user !== null) {
+    return <Navigate replace to="/" />;
+  }
 
   return (
     <div className="flex h-dvh flex-col bg-background">
@@ -48,12 +31,14 @@ const LoginPage = () => {
               </span>
             </h1>
             <p className="mt-3 text-muted-foreground">
-              Sign in below to increase your message limits.
+              {isLoading
+                ? "Checking your session…"
+                : "Sign in to send messages and save your chats."}
             </p>
           </div>
-          {signInError !== null && signInError !== "" ? (
+          {error !== null && error !== "" ? (
             <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              <span role="alert">{signInError}</span>
+              <span role="alert">{error}</span>
               <a href="/" className="ml-2 underline">
                 Go back
               </a>
@@ -63,10 +48,10 @@ const LoginPage = () => {
             <div className="mx-auto w-full max-w-sm">
               <Button
                 className="h-14 w-full text-lg"
-                disabled={isLoading}
+                aria-busy={isLoading || isConnecting}
+                disabled={isLoading || isConnecting}
                 onClick={() => {
-                  // Never rejects: failures are shown via `error`
-                  void handleSignInWithGoogle();
+                  void start();
                 }}
                 size="lg"
                 variant="secondary"
@@ -79,7 +64,7 @@ const LoginPage = () => {
                   width={24}
                 />
                 <span>
-                  {isLoading ? "Connecting..." : "Continue with Google"}
+                  {isConnecting ? "Connecting…" : "Continue with Google"}
                 </span>
               </Button>
             </div>

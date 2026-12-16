@@ -11,12 +11,14 @@ export const setChatAuthToken = (token: string | null) => {
 
 /**
  * The transport every chat instance shares. Headers resolve per request, so an instance created
- * before the visitor's first-message sign-in (or before a token refresh) sends the current token.
+ * before Google sign-in or a token refresh sends the current token.
  */
 export const chatTransport = new DefaultChatTransport({
   api: API_ROUTE_CHAT,
-  headers: (): Record<string, string> =>
-    authToken !== null && authToken !== ""
-      ? { Authorization: `Bearer ${authToken}` }
-      : {},
+  headers: (): Record<string, string> => {
+    if (authToken === null || authToken === "") {
+      throw new Error("Sign in to send messages.");
+    }
+    return { Authorization: `Bearer ${authToken}` };
+  },
 });

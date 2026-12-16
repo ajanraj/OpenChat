@@ -1,3 +1,4 @@
+import { useAuthToken } from "@convex-dev/auth/react";
 import { createFileRoute, useRouter, useSearch } from "@tanstack/react-router";
 import {
   Authenticated,
@@ -11,7 +12,6 @@ import { z } from "zod";
 
 import { Loader } from "@/components/prompt-kit/loader";
 import { api } from "@/convex/_generated/api";
-import { useAuthToken } from "@/integrations/convex/auth-hooks";
 import { getConnectorConfig, isConnectorType } from "@/lib/config/tools";
 import { useUser } from "@/providers/user-provider";
 

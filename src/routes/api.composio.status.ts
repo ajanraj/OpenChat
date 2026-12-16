@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { api } from "@/convex/_generated/api";
 import { waitForConnection } from "@/lib/composio-server";
 import { createErrorResponse } from "@/lib/error-utils";
 import {
@@ -16,17 +15,7 @@ export const Route = createFileRoute("/api/composio/status")({
     handlers: {
       GET: async ({ context, request }) => {
         try {
-          const { client } = context;
-          const user = await client.query(api.users.getCurrentUser, {});
-          if (!user) {
-            return notFound("User not found");
-          }
-          if (user.isAnonymous === true) {
-            return json(
-              { error: "Sign in with Google to use connectors" },
-              { status: 403 }
-            );
-          }
+          const { user } = context;
 
           const { searchParams } = new URL(request.url);
           const connectionRequestId = searchParams.get("connectionRequestId");

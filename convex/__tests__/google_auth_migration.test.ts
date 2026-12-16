@@ -28,9 +28,8 @@ const setup = () => {
   return t;
 };
 
-describe("the staged Google account migration", () => {
+describe("the Google account migration", () => {
   beforeEach(() => {
-    vi.stubEnv("AUTH_V2_GOOGLE_ENABLED", "true");
     vi.stubEnv("CONVEX_SITE_URL", legacyIssuer);
     vi.stubEnv("CONVEX_CLOUD_URL", "https://openchat-fixture.convex.cloud");
     vi.stubEnv("SITE_URL", "https://app.example.test");
@@ -71,41 +70,41 @@ describe("the staged Google account migration", () => {
     expect(user?.emailVerificationTime).toBeTypeOf("number");
   });
 
-  it("does not link by email and writes one legacy mapping for a new Google identity", async () => {
+  it("does not merge a guest by verified email or write a legacy mapping for a new identity", async () => {
     const t = setup();
     const otherId = await t.run(
       async (ctx) =>
-        await ctx.db.insert("users", { email: verifiedProfile.email })
+        await ctx.db.insert("users", {
+          email: verifiedProfile.email,
+          isAnonymous: true,
+        })
     );
     const method = {
       name: "google" as const,
-      profile: { ...verifiedProfile, emailVerified: false },
+      profile: verifiedProfile,
     };
     const userId = await t.mutation(internal.google_identity.createForGoogle, {
       method,
     });
     expect(userId).not.toBe(otherId);
-    await expect(
-      t.mutation(internal.google_identity.createForGoogle, { method })
-    ).resolves.toBe(userId);
     await t.mutation(internal.google_identity.syncGoogleProfile, {
       method,
       userId,
     });
     await expect(
       t.run(async (ctx) => await ctx.db.query("authAccounts").collect())
-    ).resolves.toMatchObject([
-      { provider: "google", providerAccountId: subject, userId },
-    ]);
+    ).resolves.toStrictEqual([]);
     const user = await t.run(async (ctx) => await ctx.db.get("users", userId));
     expect(user).toMatchObject({
-      isAnonymous: false,
       name: verifiedProfile.name,
+      email: verifiedProfile.email,
     });
-    expect([user?.email, user?.emailVerificationTime]).toStrictEqual([
-      undefined,
-      undefined,
-    ]);
+    await expect(
+      t.run(async (ctx) => await ctx.db.get("users", otherId))
+    ).resolves.toMatchObject({
+      isAnonymous: true,
+      email: verifiedProfile.email,
+    });
   });
 
   it("does not replace a legacy photo with an OIDC placeholder and clears omitted or unverified fields", async () => {
@@ -189,27 +188,49 @@ describe("the staged Google account migration", () => {
     ).resolves.toStrictEqual([]);
   });
 
-  it("keeps accepting a legacy session when the pilot is off and does not treat another issuer as legacy", async () => {
-    vi.stubEnv("AUTH_V2_GOOGLE_ENABLED", undefined);
+  it("does not acknowledge a retained v1 account as an authenticated session", async () => {
     const t = setup();
     const userId = await t.run(
-      async (ctx) => await ctx.db.insert("users", { isAnonymous: true })
+      async (ctx) => await ctx.db.insert("users", { name: "Retained member" })
     );
     const sessionSubject = `${userId}|existing-guest-session`;
     await expect(
       t
         .withIdentity({ issuer: legacyIssuer, subject: sessionSubject })
         .query(getAuthUserId)
-    ).resolves.toBe(userId);
+    ).resolves.toBeNull();
     await expect(
       t
         .withIdentity({ issuer: `${v2Issuer}/other`, subject: sessionSubject })
         .query(getAuthUserId)
     ).resolves.toBeNull();
+  });
+
+  it("fails closed on a stale or ambiguous legacy subject mapping", async () => {
+    const t = setup();
+    const method = { name: "google" as const, profile: verifiedProfile };
+    await t.run(async (ctx) => {
+      const removed = await ctx.db.insert("users", { name: "Deleted fixture" });
+      await ctx.db.insert("authAccounts", {
+        provider: "google",
+        providerAccountId: subject,
+        userId: removed,
+      });
+      await ctx.db.delete("users", removed);
+    });
     await expect(
-      t.mutation(internal.google_identity.createForGoogle, {
-        method: { name: "google", profile: verifiedProfile },
-      })
-    ).rejects.toThrow("is disabled");
+      t.mutation(internal.google_identity.createForGoogle, { method })
+    ).rejects.toThrow("not linked to a registered user");
+    await t.run(async (ctx) => {
+      const other = await ctx.db.insert("users", { name: "Other fixture" });
+      await ctx.db.insert("authAccounts", {
+        provider: "google",
+        providerAccountId: subject,
+        userId: other,
+      });
+    });
+    await expect(
+      t.mutation(internal.google_identity.createForGoogle, { method })
+    ).rejects.toThrow(/more than one result/u);
   });
 });

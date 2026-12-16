@@ -35,8 +35,6 @@ describe(CSPostHogProvider, () => {
         preferredName: "Ada L",
       },
       isLoading: false,
-      ensureSession: noop,
-      signInGoogle: noop,
       signOut: noop,
       updateUser: noop,
       hasPremium: false,

@@ -1,3 +1,4 @@
+import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useConvexAuth, useMutation } from "convex/react";
@@ -11,8 +12,6 @@ import {
   useState,
 } from "react";
 
-import { useEnsureSession } from "@/hooks/use-ensure-session";
-import { useAuthActions, useAuthToken } from "@/integrations/convex/auth-hooks";
 import {
   getNextRateLimitReset,
   measureServerClockOffset,
@@ -38,18 +37,12 @@ export type Connector = Doc<"connectors">;
 
 interface UserContextType {
   /**
-   * Null for a signed-out visitor, who has no account yet, from the moment a session ends. Not
+   * Null for a signed-out visitor from the moment a session ends. Not
    * settled while isLoading: a confirmed session's user may still be on its way.
    */
   user: UserProfile | null;
   /** True while the session or the user's data is still loading. */
   isLoading: boolean;
-  /**
-   * Resolves once Convex is authenticated, signing a visitor in as a guest first. Call it before
-   * the first write a signed-out visitor makes (sending a message); rejects if no session starts.
-   */
-  ensureSession: () => Promise<void>;
-  signInGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   updateUser: (updates: Partial<UserProfile>) => Promise<void>;
   // User capabilities and settings
@@ -102,33 +95,32 @@ export const UserProvider = ({
   children: React.ReactNode;
   initialUser?: null;
 }) => {
-  const { signIn, signOut } = useAuthActions();
+  const { signOut } = useAuthActions();
   const { isLoading: isAuthLoading, isAuthenticated } = useConvexAuth();
   const sessionSubject = getTokenSubject(useAuthToken());
-  const ensureSession = useEnsureSession();
 
   const { data: cachedSession = null, isLoading: isUserLoading } =
     useTanStackQuery({
       ...convexQuery(
         api.users.getCurrentSessionUser,
-        sessionSubject === null ? "skip" : { sessionSubject }
+        !isAuthenticated || sessionSubject === null
+          ? "skip"
+          : { sessionSubject }
       ),
-      // Extended cache for user data to prevent auth flickering: 30 minutes, so user data
-      // persists longer
-      gcTime: 30 * 60 * 1000,
+      // Never retain another session’s private profile after sign-out.
+      gcTime: 0,
     });
   // A user exists only while its session does, and only as that session's account. The cached
   // answer lags the session, indefinitely on a stalled connection: once Convex reports no session
   // (sign-out here or in another tab, or a rejected token) it is dropped at once, and a new session
   // never sees the previous account's while its own is on the way
   const user =
-    (isAuthLoading || isAuthenticated) &&
+    isAuthenticated &&
     sessionSubject !== null &&
-    cachedSession?.sessionSubject === sessionSubject
+    cachedSession?.sessionSubject === sessionSubject &&
+    cachedSession.user.isAnonymous !== true
       ? cachedSession.user
       : null;
-  // Signed in with an account of their own, not as a guest
-  const isRegisteredUser = user !== null && user.isAnonymous !== true;
 
   // A token that turns straight into another account's comes from another tab signing in to it.
   // Convex Auth doesn't hand that token to this tab's connection, which keeps answering as the
@@ -152,8 +144,8 @@ export const UserProvider = ({
   // Their answers are dropped as soon as their account is (gcTime 0), so a later session's queries
   // start empty and wait for its own answers instead of showing the previous account's
   const { data: hasPremium, isLoading: isPremiumLoading } = useTanStackQuery({
-    ...convexQuery(api.users.userHasPremium, isRegisteredUser ? {} : "skip"),
-    enabled: isRegisteredUser,
+    ...convexQuery(api.users.userHasPremium, user === null ? "skip" : {}),
+    enabled: user !== null,
     gcTime: 0,
   });
 
@@ -218,8 +210,8 @@ export const UserProvider = ({
   }, [nextRateLimitReset, serverClockOffset]);
 
   const { data: apiKeysQuery, isLoading: isApiKeysLoading } = useTanStackQuery({
-    ...convexQuery(api.api_keys.getApiKeys, isRegisteredUser ? {} : "skip"),
-    enabled: isRegisteredUser,
+    ...convexQuery(api.api_keys.getApiKeys, user === null ? "skip" : {}),
+    enabled: user !== null,
     gcTime: 0,
   });
 
@@ -227,18 +219,12 @@ export const UserProvider = ({
     useTanStackQuery({
       ...convexQuery(
         api.connectors.listUserConnectors,
-        isRegisteredUser ? {} : "skip"
+        user === null ? "skip" : {}
       ),
-      enabled: isRegisteredUser,
+      enabled: user !== null,
       gcTime: 0,
     });
   const updateUserProfile = useMutation(api.users.updateUserProfile);
-
-  // Users (guest or Google) are created by the createOrUpdateUser callback in convex/auth.ts
-
-  const signInGoogle = useCallback(async () => {
-    await signIn("google");
-  }, [signIn]);
 
   const updateUser = useCallback(
     async (updates: Partial<UserProfile>) => {
@@ -271,18 +257,13 @@ export const UserProvider = ({
   const hasAnthropic = hasApiKey.get("anthropic") ?? false;
   const hasGemini = hasApiKey.get("gemini") ?? false;
 
-  // Until auth settles, getCurrentUser answers unauthenticated (null), so a null user is not yet
-  // a signed-out visitor. Once a session is confirmed, the cached answer can still be that null,
-  // with isUserLoading already false; until the session's user arrives, the user isn't known.
-  // No timeout ends that wait, and nothing here signs a session out: a reconnect can confirm the
-  // session before the user's answer returns, so a missing user can't be told from a slow one, and
-  // signing out a live guest loses the account. A session whose account was deleted on another
-  // device (its token stays accepted for up to an hour) ends when Convex Auth's refresh fails.
+  // Wait for the profile bound to this session, not a pre-auth or stale answer.
+  // The v2 SDK watches for server-side session revocation and clears its token.
   const combinedLoading = anyLoading([
     isAuthLoading,
     isUserLoading,
     isAuthenticated && user === null,
-    isRegisteredUser &&
+    user !== null &&
       anyLoading([
         isPremiumLoading,
         isRateLimitLoading,
@@ -295,8 +276,6 @@ export const UserProvider = ({
     () => ({
       user,
       isLoading: combinedLoading,
-      ensureSession,
-      signInGoogle,
       signOut,
       updateUser,
       // User capabilities and settings
@@ -316,8 +295,6 @@ export const UserProvider = ({
     [
       user,
       combinedLoading,
-      ensureSession,
-      signInGoogle,
       signOut,
       updateUser,
       hasPremium,

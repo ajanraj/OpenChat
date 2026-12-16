@@ -236,16 +236,11 @@ describe("message credits", () => {
       expect(valueOf("standardMonthly")).toBe(4);
     });
 
-    it("charges the anonymous daily bucket for guests", async () => {
+    it("rejects a retained guest account without charging any bucket", async () => {
       await expect(
         consumeMessageCredit(ctxFor({ isAnonymous: true }), USER_ID)
-      ).resolves.toStrictEqual([
-        { bucket: "anonymousDaily", windowStart: WINDOW },
-        { bucket: "standardMonthly", windowStart: WINDOW },
-      ]);
-
-      expect(valueOf("anonymousDaily")).toBe(4);
-      expect(buckets.has("authenticatedDaily")).toBeFalsy();
+      ).rejects.toThrow(ERROR_CODES.NOT_AUTHENTICATED);
+      expect([...buckets.keys()]).toStrictEqual([]);
     });
 
     it("charges only premium credits for premium users on premium-credit models", async () => {

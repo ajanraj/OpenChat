@@ -11,8 +11,7 @@ const app = defineApp({
   env: {
     AUTH_GOOGLE_ID: v.string(),
     AUTH_GOOGLE_SECRET: v.string(),
-    AUTH_V2_GOOGLE_ENABLED: v.optional(v.string()),
-    SITE_URL: v.optional(v.string()),
+    SITE_URL: v.string(),
   },
 });
 app.use(auth);

@@ -17,10 +17,7 @@ import type { Doc } from "../../convex/_generated/dataModel";
 export const mapMessage = (msg: Doc<"messages">): UIMessage =>
   convertConvexToAISDK(msg);
 
-/**
- * Validates input message. A signed-out visitor may send too: their guest account is created on
- * send (UserProvider's ensureSession).
- */
+/** Checks message contents only. The chat view gates sending on a confirmed account. */
 export const validateInput = (
   inputMessage: string,
   filesCount = 0

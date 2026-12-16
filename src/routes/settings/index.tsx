@@ -284,8 +284,7 @@ export const AccountSettingsPage = () => {
           <div className="space-y-0.5">
             <p className="text-sm font-medium">Delete account</p>
             <p className="text-xs text-muted-foreground">
-              Permanently delete your account and all associated data. This
-              cannot be undone.
+              Delete your account, chats and settings. This cannot be undone.
             </p>
           </div>
           <Button
@@ -318,10 +317,9 @@ export const AccountSettingsPage = () => {
           <DialogHeader>
             <DialogTitle>Delete account?</DialogTitle>
             <DialogDescription>
-              This action cannot be undone. This will permanently delete your
-              account and all associated data including chat history, API keys,
-              and all other settings. Any active subscription is canceled
-              immediately.
+              This permanently deletes your account, chat history, API keys and
+              settings. Any active subscription is canceled immediately. Some
+              billing and authentication records may be retained.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

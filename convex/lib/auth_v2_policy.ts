@@ -6,10 +6,9 @@ export const V2_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export const googleV2AllowedOrigins = (
-  enabled: string | undefined,
   siteUrl: string | undefined
 ): string[] => {
-  if (enabled !== "true" || siteUrl === undefined) {
+  if (siteUrl === undefined) {
     return [];
   }
   try {

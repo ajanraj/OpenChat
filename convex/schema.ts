@@ -1,4 +1,3 @@
-import { authTables } from "@convex-dev/auth-v1/server";
 import { defineSchema, defineTable } from "convex/server";
 
 import { StripeCreditReset, StripeSubscriptionSync } from "./schema/billing";
@@ -6,6 +5,7 @@ import { Chat } from "./schema/chat";
 import { ChatAttachment } from "./schema/chat_attachment";
 import { Connector } from "./schema/connectors";
 import { Feedback } from "./schema/feedback";
+import { legacyAuthTables } from "./schema/legacy_auth";
 import { Message } from "./schema/message";
 import { Profile } from "./schema/profile";
 import { ScheduledTask } from "./schema/scheduled_task";
@@ -15,7 +15,7 @@ import { User } from "./schema/user";
 import { UserApiKey } from "./schema/user_api_key";
 
 export default defineSchema({
-  ...authTables,
+  ...legacyAuthTables,
   users: defineTable(User).index("email", ["email"]),
   chats: defineTable(Chat)
     .index("by_user", ["userId"])

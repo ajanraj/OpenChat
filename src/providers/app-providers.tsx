@@ -7,8 +7,7 @@ import { UserProvider } from "@/providers/user-provider";
 
 /**
  * App-wide providers, rendered for every visitor without waiting on auth so pages server-render
- * real content. Signed-out visitors get `user: null`; their guest account is created on their
- * first message (see `ensureSession` in UserProvider).
+ * public content. Signed-out visitors get `user: null` until Google sign-in is confirmed.
  */
 export const AppProviders = ({ children }: { children: React.ReactNode }) => (
   <ThemeProvider>

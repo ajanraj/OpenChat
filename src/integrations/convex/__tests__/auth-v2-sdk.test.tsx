@@ -1,25 +1,40 @@
+import { useAuthToken } from "@convex-dev/auth/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexReactClient } from "convex/react";
 import { getFunctionName } from "convex/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UserProvider, useUser } from "@/providers/user-provider";
+import { Route as loginRoute } from "@/routes/auth/index";
 
-import { useAuthToken } from "../auth-hooks";
-import { authLaneKey, setV2Lane, v2StorageNamespace } from "../auth-lane";
-import { AuthV2Provider } from "../auth-v2-provider";
+import { AuthV2Provider, v2StorageNamespace } from "../auth-v2-provider";
+
+vi.mock(import("@/components/header-go-back"), () => ({
+  HeaderGoBack: () => <div />,
+}));
+vi.mock(import("@/components/ui/text-hover-effect"), () => ({
+  TextHoverEffect: () => <div />,
+}));
 
 const deployment = "https://openchat-fixture.convex.cloud";
-const callbackPath = "/auth?googleV2=1&convexAuthCode=synthetic-code";
+const callbackPath = "/auth?convexAuthCode=synthetic-code";
 const namespace = v2StorageNamespace(deployment);
 const legacyKey = "__convexAuthJWT_httpsopenchatfixtureconvexcloud";
 const v2JwtKey = `__convexAuthJWT_${namespace}`;
@@ -35,25 +50,37 @@ const noop = () => {
 };
 
 const ProfileProbe = () => {
-  const { user } = useUser();
+  const { user, signOut } = useUser();
   const session = useAuthToken();
   return (
-    <output aria-label="Current profile" data-token-present={session !== null}>
-      {user?.name ?? "No account"}
-    </output>
+    <>
+      <output
+        aria-label="Current profile"
+        data-token-present={session !== null}
+      >
+        {user?.name ?? "No account"}
+      </output>
+      <button
+        type="button"
+        onClick={() => {
+          void signOut();
+        }}
+      >
+        Sign out
+      </button>
+    </>
   );
 };
 
 describe("Google v2 browser SDK integration", () => {
   afterEach(() => {
     cleanup();
-    setV2Lane(deployment, false);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     window.history.replaceState({}, "", "/");
   });
 
-  it("redeems, confirms and refreshes a synthetic callback through the installed SDK and UserProvider", async () => {
+  it("redeems, confirms, refreshes and signs out a v2 session through the installed SDK and UserProvider", async () => {
     const client = new ConvexReactClient(deployment, { logger: false });
     const original = token("initial");
     const rotated = token("rotated");
@@ -77,9 +104,7 @@ describe("Google v2 browser SDK integration", () => {
           refreshToken: "synthetic-rotated-refresh",
         },
       });
-    const revokeLegacy = vi
-      .spyOn(ConvexHttpClient.prototype, "action")
-      .mockResolvedValue(null);
+    rotate.mockResolvedValue(null);
     vi.spyOn(globalThis, "fetch").mockRejectedValue(
       new Error("No live transport in this fixture")
     );
@@ -99,22 +124,7 @@ describe("Google v2 browser SDK integration", () => {
       journal: vi.fn<() => undefined>(),
     });
     const browser = window.location;
-    const replace = vi.fn<(destination: string) => void>();
     window.history.replaceState({}, "", callbackPath);
-    vi.stubGlobal("location", {
-      get href() {
-        return browser.href;
-      },
-      get pathname() {
-        return browser.pathname;
-      },
-      get search() {
-        return browser.search;
-      },
-      hash: "",
-      protocol: browser.protocol,
-      replace,
-    });
     const stored = new Map<string, string>([
       [legacyKey, "synthetic-legacy-token"],
       [
@@ -161,22 +171,30 @@ describe("Google v2 browser SDK integration", () => {
         },
       },
     });
-    const root = createRootRoute();
-    const auth = createRoute({
-      getParentRoute: () => root,
-      path: "/auth",
+    const root = createRootRoute({
       component: () => (
         <AuthV2Provider client={client}>
           <QueryClientProvider client={queries}>
             <UserProvider>
               <ProfileProbe />
+              <Outlet />
             </UserProvider>
           </QueryClientProvider>
         </AuthV2Provider>
       ),
     });
+    const auth = createRoute({
+      getParentRoute: () => root,
+      path: "/auth",
+      component: loginRoute.options.component,
+    });
+    const home = createRoute({
+      getParentRoute: () => root,
+      path: "/",
+      component: () => <div>Signed-in home</div>,
+    });
     const router = createRouter({
-      routeTree: root.addChildren([auth]),
+      routeTree: root.addChildren([auth, home]),
       history: createMemoryHistory({ initialEntries: [callbackPath] }),
     });
     await router.load();
@@ -187,8 +205,11 @@ describe("Google v2 browser SDK integration", () => {
     const loaded = await wire.fetch?.({ forceRefreshToken: false });
     expect({
       loaded,
+      pendingPath: router.state.location.pathname,
+      disabled: screen
+        .getByRole("button", { name: /Continue with Google/u })
+        .hasAttribute("disabled"),
       legacy: stored.get(legacyKey),
-      marker: stored.get(authLaneKey(deployment)),
       redeemed: requests.mock.calls.map(([fn, args]): [string, unknown] => [
         getFunctionName(fn),
         args,
@@ -197,8 +218,9 @@ describe("Google v2 browser SDK integration", () => {
         .textContent,
     }).toStrictEqual({
       loaded: original,
+      pendingPath: "/auth",
+      disabled: true,
       legacy: "synthetic-legacy-token",
-      marker: undefined,
       redeemed: [
         [
           "auth_v2:completeSignInWithGoogle",
@@ -212,23 +234,17 @@ describe("Google v2 browser SDK integration", () => {
       transportAuthenticated.resolve(true);
       await transportAuthenticated.promise;
     });
-    const profile = await screen.findByText("Fixture member");
+    await screen.findByText("Signed-in home");
+    const profile = screen.getByText("Fixture member");
     expect({
       visible: profile.dataset.tokenPresent,
-      marker: stored.get(authLaneKey(deployment)),
-      oldSessionPresent: stored.has(legacyKey),
-      revoked: revokeLegacy.mock.calls.map(([fn, args]): [string, unknown] => [
-        getFunctionName(fn),
-        args,
-      ]),
-      navigated: replace.mock.calls,
+      destination: router.state.location.href,
+      flowCleared: !stored.has(v2FlowKey),
       callbackParam: new URL(browser.href).searchParams.has("convexAuthCode"),
     }).toStrictEqual({
       visible: "true",
-      marker: "active",
-      oldSessionPresent: false,
-      revoked: [["auth:signOut", {}]],
-      navigated: [["/"]],
+      destination: "/",
+      flowCleared: true,
       callbackParam: false,
     });
     await act(async () => {
@@ -245,6 +261,23 @@ describe("Google v2 browser SDK integration", () => {
       jwt: rotated,
       requests: [["auth_v2:refreshSession", { refreshToken }]],
       profile: "Fixture member",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByText("No account");
+    expect({
+      signOut: rotate.mock.calls
+        .slice(1)
+        .map(([fn, args]): [string, unknown] => [getFunctionName(fn), args]),
+      jwt: stored.get(v2JwtKey),
+      refresh: stored.get(`__convexAuthRefreshToken_${namespace}`),
+      legacy: stored.get(legacyKey),
+    }).toStrictEqual({
+      signOut: [
+        ["auth_v2:signOut", { refreshToken: "synthetic-rotated-refresh" }],
+      ],
+      jwt: undefined,
+      refresh: undefined,
+      legacy: "synthetic-legacy-token",
     });
     cleanup();
     queries.clear();

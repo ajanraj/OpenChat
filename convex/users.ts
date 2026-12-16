@@ -76,13 +76,6 @@ export const userHasPremium = query({
   },
 });
 
-// Note: User initialization logic has been moved to convex/auth.ts
-// in the createOrUpdateUser callback for better security and simplicity
-
-// Note: storeCurrentUser mutation has been removed.
-// User creation and initialization is now handled by the createOrUpdateUser
-// callback in convex/auth.ts for better security and simplicity.
-
 export const updateUserProfile = mutation({
   args: {
     updates: v.object({
@@ -136,13 +129,9 @@ export const incrementStandardCredits = mutation({
     }
 
     const isPremium = await hasActivePremium(ctx, user._id);
-    const isAnonymous = user.isAnonymous ?? false;
 
     if (!isPremium) {
-      const dailyLimitName = isAnonymous
-        ? "anonymousDaily"
-        : "authenticatedDaily";
-      await rateLimiter.limit(ctx, dailyLimitName, {
+      await rateLimiter.limit(ctx, "authenticatedDaily", {
         key: userId,
         count: creditsToConsume,
         throws: true,
@@ -266,10 +255,10 @@ export const getRateLimitStatus = query({
     }
 
     const isPremium = await hasActivePremium(ctx, user._id);
-    const dailyName =
-      user.isAnonymous === true ? "anonymousDaily" : "authenticatedDaily";
     const [daily, monthly, premium] = await Promise.all([
-      isPremium ? null : getRateLimitBucket(ctx, dailyName, user._id),
+      isPremium
+        ? null
+        : getRateLimitBucket(ctx, "authenticatedDaily", user._id),
       getRateLimitBucket(ctx, "standardMonthly", user._id),
       isPremium ? getRateLimitBucket(ctx, "premiumMonthly", user._id) : null,
     ]);
@@ -278,14 +267,10 @@ export const getRateLimitStatus = query({
   },
 });
 
-// Note: mergeAnonymousToGoogleAccount mutation has been removed.
-// The application no longer automatically merges anonymous accounts with Google accounts
-// for security and simplicity. Users who sign in with Google will start with fresh accounts.
-
 /**
  * Deletes the signed-in account. Both Google auth mappings, v2 sessions and the user record
  * go right away, so nobody can sign back in to it. The background purge (purgeDeletedUserData)
- * first deletes legacy sessions so no device can refresh a legacy token. Open checkouts,
+ * first deletes retained legacy sessions, including their refresh tokens. Open checkouts,
  * subscriptions that can still bill and Composio connected accounts are revoked
  * (account_deletion.revokeDeletedUserAccess). Stripe billing records are kept. Calling it again
  * after the user is gone is a no-op.
@@ -317,8 +302,7 @@ export const deleteAccount = mutation({
   },
 });
 
-// A session token issued before the deletion stays valid for Convex Auth's default JWT lifetime
-// (1 hour) and can still write rows, so the purge runs once more after it expires.
+// Retain the extra purge as a safety net for writes already in flight at deletion/cutover.
 const FINAL_PURGE_DELAY_MS = 65 * 60 * 1000;
 
 /**
@@ -427,15 +411,14 @@ export const incrementStandardCreditsInternal = internalMutation({
     if (!user) {
       throw new ConvexError(ERROR_CODES.USER_NOT_FOUND);
     }
+    if (user.isAnonymous === true) {
+      throw new ConvexError(ERROR_CODES.NOT_AUTHENTICATED);
+    }
 
     const isPremium = await hasActivePremium(ctx, user._id);
-    const isAnonymous = user.isAnonymous ?? false;
 
     if (!isPremium) {
-      const dailyLimitName = isAnonymous
-        ? "anonymousDaily"
-        : "authenticatedDaily";
-      await rateLimiter.limit(ctx, dailyLimitName, {
+      await rateLimiter.limit(ctx, "authenticatedDaily", {
         key: userId,
         count: creditsToConsume,
         throws: true,

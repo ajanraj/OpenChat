@@ -5,12 +5,7 @@ import { z } from "zod";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { createErrorResponse } from "@/lib/error-utils";
-import {
-  authMiddleware,
-  badRequest,
-  json,
-  unauthorized,
-} from "@/lib/middleware/auth";
+import { authMiddleware, badRequest, json } from "@/lib/middleware/auth";
 
 const createChatSchema = z.object({
   title: z.string().min(1, "Title is required"),
@@ -51,13 +46,7 @@ export const Route = createFileRoute("/api/create-chat")({
 
           const { title, model, personaId, profileId } = parseResult.data;
 
-          const { client } = context;
-          const user = await client.query(api.users.getCurrentUser, {});
-
-          // If the user is not authenticated or the token is invalid, short-circuit early
-          if (!user) {
-            return unauthorized();
-          }
+          const { client, user } = context;
 
           // Check usage limits before creating the chat. This mutation will throw
           // an error if the user is over their limit, which will be caught below.

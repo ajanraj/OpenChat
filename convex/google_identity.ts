@@ -9,18 +9,15 @@ import { googleV2AllowedOrigins } from "./lib/auth_v2_policy";
 
 const google = v.object({ name: v.literal("google"), profile: vGoogleProfile });
 
-const assertPilotEnabled = () => {
-  if (env.AUTH_V2_GOOGLE_ENABLED !== "true") {
-    throw new ConvexError("Google sign-in with Convex Auth v2 is disabled");
-  }
-  if (googleV2AllowedOrigins("true", env.SITE_URL).length === 0) {
+const assertGoogleOriginConfigured = () => {
+  if (googleV2AllowedOrigins(env.SITE_URL).length === 0) {
     throw new ConvexError(
       "Set SITE_URL to the HTTPS frontend origin to use Google sign-in with Convex Auth v2"
     );
   }
 };
 
-const findGoogleAccount = async (ctx: MutationCtx, subject: string) =>
+const findLegacyGoogleAccount = async (ctx: MutationCtx, subject: string) =>
   await ctx.db
     .query("authAccounts")
     .withIndex("providerAndAccountId", (q) =>
@@ -40,23 +37,16 @@ export const createForGoogle = internalMutation({
   args: { method: google },
   returns: v.id("users"),
   handler: async (ctx, { method: { profile } }) => {
-    assertPilotEnabled();
-    const existing = await findGoogleAccount(ctx, profile.id);
+    assertGoogleOriginConfigured();
+    const existing = await findLegacyGoogleAccount(ctx, profile.id);
     if (existing !== null) {
       await requireRegisteredUser(ctx, existing.userId);
       return existing.userId;
     }
 
-    const userId = await createOpenChatUser(ctx, false, {});
-    // v1 and v2 use the same indexed Google-account mapping during cutover.
-    // The read and this insert are atomic, so a legacy login cannot race a
-    // first v2 login into creating two accounts for the same Google subject.
-    await ctx.db.insert("authAccounts", {
-      provider: "google",
-      providerAccountId: profile.id,
-      userId,
-    });
-    return userId;
+    // The v2 Google component stores the new mapping atomically with this
+    // user creation. Leave the old app-level mapping table read-only here.
+    return await createOpenChatUser(ctx);
   },
 });
 
@@ -64,10 +54,10 @@ export const syncGoogleProfile = internalMutation({
   args: { method: google, userId: v.id("users") },
   returns: v.null(),
   handler: async (ctx, { method: { profile }, userId }) => {
-    assertPilotEnabled();
+    assertGoogleOriginConfigured();
     await requireRegisteredUser(ctx, userId);
-    const account = await findGoogleAccount(ctx, profile.id);
-    if (account?.userId !== userId) {
+    const account = await findLegacyGoogleAccount(ctx, profile.id);
+    if (account !== null && account.userId !== userId) {
       throw new ConvexError("Google account mapping changed; sign-in stopped");
     }
 

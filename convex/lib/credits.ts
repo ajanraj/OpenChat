@@ -17,7 +17,7 @@ import { forEachInOrder } from "./sequence";
  * A message draws one token from each bucket of getMessageCreditBuckets:
  * - premium user on a premium-credit model: premiumMonthly
  * - premium user otherwise: standardMonthly
- * - non-premium user: anonymousDaily or authenticatedDaily, plus standardMonthly
+ * - non-premium registered user: authenticatedDaily plus standardMonthly
  *
  * Charge with consumeMessageCredit when a request starts and refund with
  * refundMessageCredit only when the generation itself fails, passing back the receipt
@@ -25,6 +25,7 @@ import { forEachInOrder } from "./sequence";
  */
 
 export const creditBucketValidator = v.union(
+  // Keep accepting historical receipts; no new charge selects this bucket.
   v.literal("anonymousDaily"),
   v.literal("authenticatedDaily"),
   v.literal("standardMonthly"),
@@ -62,6 +63,9 @@ const getMessageCreditBuckets = async (
   if (!user) {
     throw new ConvexError(ERROR_CODES.USER_NOT_FOUND);
   }
+  if (user.isAnonymous === true) {
+    throw new ConvexError(ERROR_CODES.NOT_AUTHENTICATED);
+  }
 
   const isPremium = await hasActivePremium(ctx, userId);
   if (requiresPremium === true && !isPremium) {
@@ -85,7 +89,7 @@ const getMessageCreditBuckets = async (
   }
   return [
     {
-      name: user.isAnonymous === true ? "anonymousDaily" : "authenticatedDaily",
+      name: "authenticatedDaily",
       limitReached: ERROR_CODES.DAILY_LIMIT_REACHED,
     },
     monthly,

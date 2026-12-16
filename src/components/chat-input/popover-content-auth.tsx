@@ -1,28 +1,13 @@
-import { useAuthActions } from "@/integrations/convex/auth-hooks";
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PopoverContent } from "@/components/ui/popover";
+import { useGoogleSignIn } from "@/integrations/convex/auth-hooks";
+import { useUser } from "@/providers/user-provider";
 import { APP_NAME } from "@/lib/config/constants";
 
 export function PopoverContentAuth() {
-	const [isLoading, setIsLoading] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const { isLoading } = useUser();
+	const { start, isConnecting, error } = useGoogleSignIn();
 
-	const { signIn } = useAuthActions();
-
-	const handleSignInWithGoogle = async () => {
-		setIsLoading(true);
-		setError(null);
-		await signIn("google")
-			.catch((_err: unknown) => {
-				// console.error('Error signing in with Google:', err);
-				setError("Unable to sign in at the moment. Please try again later.");
-				// TODO: send `err` to Sentry / console for diagnostics
-			})
-			.finally(() => {
-				setIsLoading(false);
-			});
-	};
 	return (
 		<PopoverContent
 			align="start"
@@ -35,22 +20,22 @@ export function PopoverContentAuth() {
 				src="/banner_forest.jpg"
 			/>
 			{error ? (
-				<div className="rounded-md bg-destructive/10 p-3 text-destructive text-sm">
+				<div role="alert" className="rounded-md bg-destructive/10 p-3 text-destructive text-sm">
 					{error}
 				</div>
 			) : null}
 			<div className="p-3">
 				<p className="mb-1 font-medium text-base text-primary">
-					Login to try more features for free
+					Sign in to use chat tools
 				</p>
 				<p className="mb-5 text-base text-muted-foreground">
-					Add files, use more models. <br />
-					Soon search, agents, and more.
+					{isLoading ? "Checking your session…" : "Use Google to sign in, send messages and attach files."}
 				</p>
 				<Button
 					className="w-full text-base"
-					disabled={isLoading}
-					onClick={handleSignInWithGoogle}
+					aria-busy={isConnecting || isLoading}
+					disabled={isConnecting || isLoading}
+					onClick={() => void start()}
 					size="lg"
 					variant="secondary"
 				>
@@ -59,7 +44,7 @@ export function PopoverContentAuth() {
 						className="mr-2 size-4"
 						src="https://www.google.com/favicon.ico"
 					/>
-					<span>{isLoading ? "Connecting..." : "Continue with Google"}</span>
+					<span>{isConnecting ? "Connecting…" : "Continue with Google"}</span>
 				</Button>
 			</div>
 		</PopoverContent>

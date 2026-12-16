@@ -1,6 +1,6 @@
 import { Chat as ChatInstance, useChat } from "@ai-sdk/react";
 import type { UIMessage } from "@ai-sdk/react";
-import { useAuthToken } from "@/integrations/convex/auth-hooks";
+import { useAuthToken } from "@convex-dev/auth/react";
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useRouter, useSearch } from "@tanstack/react-router";
@@ -121,12 +121,11 @@ function cleanupChatInstance(chatId: string) {
 }
 
 // The account whose conversations the registry holds. Instances keep messages in memory, so once
-// that account signs out or another takes over, the registry starts empty. A visitor becoming a
-// guest keeps it: their first message is already in flight.
+// the account changes, the registry starts empty.
 let chatRegistryOwner: string | null = null;
 
 function scopeChatRegistry(userId: string | null) {
-	if (chatRegistryOwner !== null && chatRegistryOwner !== userId) {
+	if (chatRegistryOwner !== userId) {
 		for (const key of [...chatRegistry.keys()]) {
 			cleanupChatInstance(key);
 		}
@@ -193,7 +192,6 @@ function useChatContentView() {
 		isLoading: isUserLoading,
 		hasApiKey,
 		isApiKeysLoading,
-		ensureSession,
 	} = useUser();
 
 	// Initialize utilities
@@ -270,7 +268,7 @@ function useChatContentView() {
 		{ hasDialogAuth: false, isStartingChat: false, reasoningEffort: "none", tempPersonaId: undefined, tempSelectedModel: undefined, showDeleteChatDialog: false, urlDraft: undefined },
 	);
 	const { hasDialogAuth, isStartingChat, reasoningEffort, tempPersonaId, tempSelectedModel, showDeleteChatDialog, urlDraft } = chatUIState;
-	// Starting a chat spans several round trips (guest sign-in, createChat) before the chat's own
+	// Creating a chat takes a round trip before the chat's own
 	// status shows a request. Every start (a send, or ?q= in the URL) runs through here, one at a
 	// time, so a second send in that window can't start a second chat. Resolves whether the start
 	// sent its message.
@@ -291,21 +289,25 @@ function useChatContentView() {
 	const processedUrl = useRef(false);
 	const retiredFallbackChatIds = useRef(new Set<string>());
 
-	// Data queries
+	// Never subscribe to private chat data until a registered account is confirmed.
+	const isAuthenticated = isUserAuthenticated(user);
+	const canReadChat = Boolean(chatId) && isAuthenticated;
 	const { data: messagesFromDB } = useTanStackQuery({
 		...convexQuery(
 			api.messages.getMessagesForChat,
-			chatId ? { chatId: chatId as Id<"chats"> } : "skip",
+			canReadChat ? { chatId: chatId as Id<"chats"> } : "skip",
 		),
-		enabled: Boolean(chatId),
+		enabled: canReadChat,
+		gcTime: 0,
 	});
 
 	const { data: currentChat, isLoading: isChatLoading } = useTanStackQuery({
 		...convexQuery(
 			api.chats.getChat,
-			chatId ? { chatId: chatId as Id<"chats"> } : "skip",
+			canReadChat ? { chatId: chatId as Id<"chats"> } : "skip",
 		),
-		enabled: Boolean(chatId),
+		enabled: canReadChat,
+		gcTime: 0,
 	});
 
 	// Derived state
@@ -331,15 +333,14 @@ function useChatContentView() {
 	const selectedReasoningEffort = normalizeReasoningEffort(selectedModel, reasoningEffort);
 
 	const personaId = currentChat?.personaId ?? tempPersonaId;
-	const isAuthenticated = isUserAuthenticated(user);
-	// Only signed-in accounts can attach files. The view stays mounted when one signs out, so drop
-	// what it attached rather than send it from a guest account (the user clears as the session ends)
+	// An ended session must not leave another account's attachments in the draft.
 	if (!isAuthenticated && files.length > 0) {
 		clearFiles();
 	}
 
 	useEffect(() => {
 		if (
+			!canReadChat ||
 			!chatId ||
 			!isRetiredChatModel ||
 			retiredFallbackChatIds.current.has(chatId)
@@ -364,6 +365,7 @@ function useChatContentView() {
 			});
 		})();
 	}, [
+		canReadChat,
 		chatId,
 		currentChatModelId,
 		handleModelUpdate,
@@ -485,6 +487,12 @@ function useChatContentView() {
 		});
 	}, [chatId, messagesFromDB, status, setMessages, isDeleting]);
 
+	// Chat creation and uploads can outlive a session change in another tab.
+	const stillOwnsRequest = useCallback(
+		() => isAuthenticated && chatRegistryOwner === user?._id,
+		[isAuthenticated, user?._id],
+	);
+
 	// Core message sending function. Resolves whether the message went out.
 	const sendMessageHelper = useCallback(
 		async (
@@ -494,7 +502,7 @@ function useChatContentView() {
 			options?: { enableSearch?: boolean; model?: string },
 		): Promise<boolean> => {
 			const chatIdToUse = currentChatId || chatId;
-			if (!chatIdToUse) {
+			if (!chatIdToUse || !stillOwnsRequest()) {
 				return false;
 			}
 
@@ -548,6 +556,10 @@ function useChatContentView() {
 				}
 			}
 
+			if (!stillOwnsRequest()) {
+				return false;
+			}
+
 			// Send message with AI SDK
 			const messageParts = [
 				{ type: "text" as const, text: inputMessage },
@@ -570,6 +582,7 @@ function useChatContentView() {
 			hasFiles,
 			createOptimisticFiles,
 			processFiles,
+			stillOwnsRequest,
 			sendMessage,
 			setMessages,
 		],
@@ -584,7 +597,7 @@ function useChatContentView() {
 		const modelId = searchParams.model;
 		const query = searchParams.q;
 
-		if (modelId && query) {
+		if (typeof modelId === "string" && modelId && typeof query === "string" && query) {
 			processedUrl.current = true;
 
 			const trimmedQuery = validateSearchQuery(query);
@@ -592,44 +605,50 @@ function useChatContentView() {
 				return;
 			}
 
+			if (!isAuthenticated) {
+				dispatchUI({ type: "RESTORE_URL_START", query: trimmedQuery, model: modelId });
+				dispatchUI({ type: "SET_DIALOG_AUTH", value: true });
+				// Do not replay the prompt if the user signs in, refreshes or comes back.
+				void router.navigate({ to: "/", replace: true });
+				return;
+			}
 			if (!validateModelAccess(modelId, user, hasPremium, hasApiKey, disabledModels)) {
 				return;
 			}
 
-				const startChat = async () => {
-					await ensureSession();
-					const newChatId = await handleCreateChat(
-						trimmedQuery,
-						modelId,
-						personaId,
-						activeProfile?._id,
-					);
-					if (!newChatId) {
-						return false;
+			const startChat = async () => {
+				const newChatId = await handleCreateChat(
+					trimmedQuery,
+					modelId,
+					personaId,
+					activeProfile?._id,
+				);
+				if (!newChatId || !stillOwnsRequest()) {
+					return false;
+				}
+
+				promoteDraftChatToReal(newChatId);
+				void router.navigate({ to: `/c/${newChatId}` });
+				return sendMessageHelper(trimmedQuery, newChatId, {
+					enableSearch: false,
+					model: modelId,
+				});
+			};
+
+			// A failed start gives the query back to its author for a manual retry.
+			void runChatStart(startChat)
+				.catch(() => {
+					toast({ title: "Failed to create chat", status: "error" });
+					return false;
+				})
+				.then((sent) => {
+					if (!sent && stillOwnsRequest()) {
+						dispatchUI({ type: "RESTORE_URL_START", query: trimmedQuery, model: modelId });
 					}
-
-					promoteDraftChatToReal(newChatId);
-					void router.navigate({ to: `/c/${newChatId}` });
-					return sendMessageHelper(trimmedQuery, newChatId, {
-						enableSearch: false,
-						model: modelId,
-					});
-				};
-
-				// The link is only processed once, so a start that didn't go out (e.g. the guest
-				// session couldn't start) puts its query and model in the input to send again
-				void runChatStart(startChat)
-					.catch(() => {
-						toast({ title: "Failed to create chat", status: "error" });
-						return false;
-					})
-					.then((sent) => {
-						if (!sent) {
-							dispatchUI({ type: "RESTORE_URL_START", query: trimmedQuery, model: modelId });
-						}
-					});
-			}
-		}, [
+				});
+		}
+	}, [
+		isAuthenticated,
 		isSettingsLoading,
 		isApiKeysLoading,
 		user,
@@ -643,36 +662,32 @@ function useChatContentView() {
 		validateSearchQuery,
 		validateModelAccess,
 		sendMessageHelper,
-		ensureSession,
+		stillOwnsRequest,
+		router,
 		runChatStart,
 	]);
 
 	// Main submit handler. Resolves whether the message went out; when it didn't (invalid, rate
-	// limited, or the session or chat couldn't start), the input gives the text back.
+	// limited, signed out or the chat couldn't start), the input gives the text back.
 	const submit = useCallback(
 		async (
 			inputMessage: string,
 			opts?: { body?: { enableSearch?: boolean } },
 		): Promise<boolean> => {
-			if (!validateInput(inputMessage, files.length)) {
+			if (isSettingsLoading || isApiKeysLoading) {
 				return false;
 			}
 
-			const allowed = checkRateLimits(isAuthenticated, (v) => dispatchUI({ type: "SET_DIALOG_AUTH", value: v }));
-			if (!allowed) {
+			if (!isAuthenticated) {
+				dispatchUI({ type: "SET_DIALOG_AUTH", value: true });
+				return false;
+			}
+			if (!validateInput(inputMessage, files.length) || !checkRateLimits()) {
 				return false;
 			}
 
 			const isNewChat = !chatId && messages.length === 0;
 			const send = async () => {
-				// A signed-out visitor's first message is what creates their guest account
-				try {
-					await ensureSession();
-				} catch {
-					toast({ title: "Couldn't start your session. Please try again.", status: "error" });
-					return false;
-				}
-
 				let currentChatId = chatId;
 
 				// Create chat if needed
@@ -683,7 +698,7 @@ function useChatContentView() {
 						personaId,
 						activeProfile?._id,
 					);
-					if (!currentChatId) {
+					if (!currentChatId || !stillOwnsRequest()) {
 						return false;
 					}
 
@@ -707,7 +722,9 @@ function useChatContentView() {
 			files.length,
 			checkRateLimits,
 			isAuthenticated,
-			ensureSession,
+			isSettingsLoading,
+			isApiKeysLoading,
+			stillOwnsRequest,
 			runChatStart,
 			chatId,
 			messages.length,
@@ -732,7 +749,7 @@ function useChatContentView() {
 				}
 			}
 
-			// Allow anonymous and logged-in users to change the model selection in UI.
+			// Anyone can browse models before starting a chat.
 			// For new chats (no chatId yet), store temporarily.
 			if (!chatId) {
 				dispatchUI({ type: "SET_TEMP_MODEL", model });
@@ -791,7 +808,7 @@ function useChatContentView() {
 
 	const handleReload = useCallback(
 		async (messageId: string, opts?: { enableSearch?: boolean }) => {
-			if (!(user?._id && chatId)) {
+			if (!canReadChat || !chatId || isSettingsLoading) {
 				return;
 			}
 
@@ -842,10 +859,14 @@ function useChatContentView() {
 					...(timezone ? { userInfo: { timezone } } : {}),
 				},
 			};
-			regenerate(options);
+			if (stillOwnsRequest()) {
+				await regenerate(options);
+			}
 		},
 		[
-			user,
+			canReadChat,
+			isSettingsLoading,
+			stillOwnsRequest,
 			chatId,
 			selectedModel,
 			personaId,
@@ -871,7 +892,7 @@ function useChatContentView() {
 				removedFileUrls?: string[];
 			},
 		) => {
-			if (!chatId) {
+			if (!canReadChat || !chatId || isSettingsLoading) {
 				return;
 			}
 
@@ -1030,7 +1051,9 @@ function useChatContentView() {
 						},
 					};
 
-					await regenerate(options);
+					if (stillOwnsRequest()) {
+						await regenerate(options);
+					}
 				};
 				const editApplied = await applyEdit()
 					.then(() => true)
@@ -1045,6 +1068,9 @@ function useChatContentView() {
 				}
 			},
 		[
+			canReadChat,
+			isSettingsLoading,
+			stillOwnsRequest,
 			chatId,
 			personaId,
 			activeProfile?._id,
@@ -1099,8 +1125,7 @@ function useChatContentView() {
 
 	// A chat is only ever shown to its owner. With no session (signed out here or in another tab),
 	// its cached data can outlast the sign-out until the connection catches up, so it isn't shown
-	const isSignedOut = !isUserLoading && !user;
-	const isChatUnavailable = Boolean(chatId) && (currentChat === null || isSignedOut);
+	const isChatUnavailable = Boolean(chatId) && (currentChat === null || !isAuthenticated);
 
 	// Chat redirect effect
 	useEffect(() => {
@@ -1149,9 +1174,11 @@ function useChatContentView() {
 				"@container/main relative flex h-full min-h-0 flex-col items-center justify-end md:justify-center",
 			)}
 		>
-			<Suspense fallback={null}>
-				<DialogAuth open={hasDialogAuth} setOpenAction={(v) => dispatchUI({ type: "SET_DIALOG_AUTH", value: v })} />
-			</Suspense>
+			{hasDialogAuth && !isAuthenticated && !isUserLoading ? (
+				<Suspense fallback={null}>
+					<DialogAuth open setOpenAction={(value) => dispatchUI({ type: "SET_DIALOG_AUTH", value })} />
+				</Suspense>
+			) : null}
 			<AlertDialog
 				onOpenChange={(open) => {
 					if (isDeleting) return;
@@ -1214,7 +1241,7 @@ function useChatContentView() {
 						messages={messages as MessageWithExtras[]}
 						status={status}
 						onBranch={(messageId) => {
-							if (!chatId) {
+							if (!canReadChat || !chatId || isSettingsLoading) {
 								return;
 							}
 							handleBranch(chatId, getServerId(messageId), user);
@@ -1251,7 +1278,9 @@ function useChatContentView() {
 					isReasoningModel={supportsReasoningEffort(selectedModel)}
 					isUserAuthenticated={isAuthenticated}
 					onFileRemoveAction={removeFile}
-					onFileUploadAction={addFiles}
+					onFileUploadAction={(incoming) => {
+						if (isAuthenticated) addFiles(incoming);
+					}}
 					onSelectModelAction={handleModelChange}
 					onSelectReasoningEffortAction={(v) => dispatchUI({ type: "SET_REASONING_EFFORT", value: v })}
 					onSelectSystemPromptAction={(id: string) => dispatchUI({ type: "SET_TEMP_PERSONA", id })}
@@ -1274,12 +1303,13 @@ export default function Chat() {
 	const { user } = useUser();
 	const authToken = useAuthToken();
 	const storeKey = chatId ?? DRAFT_CHAT_KEY;
-	const userId = user?._id ?? null;
+	const userId = isUserAuthenticated(user) ? user?._id ?? null : null;
 
 	// The shared transport reads the token per request, so instances never need recreating
 	useEffect(() => {
-		setChatAuthToken(authToken);
-	}, [authToken]);
+		setChatAuthToken(userId ? authToken : null);
+		return () => setChatAuthToken(null);
+	}, [authToken, userId]);
 
 	const chatInstance = useMemo(() => {
 		// The registry is module state, shared by every request on the server, so SSR gets a

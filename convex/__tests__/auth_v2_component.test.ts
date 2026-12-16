@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { api, components } from "../_generated/api";
-import { deleteV2AuthData } from "../lib/auth_v2_cleanup";
 import {
   googleV2AllowedOrigins,
   V2_ACCESS_TOKEN_LEEWAY_SECONDS,
@@ -80,20 +79,16 @@ describe("the installed v2 auth component", () => {
   beforeEach(() => {
     vi.stubEnv("CONVEX_CLOUD_URL", cloudUrl);
     vi.stubEnv("CONVEX_SITE_URL", "https://openchat-fixture.convex.site");
-    vi.stubEnv("AUTH_V2_GOOGLE_ENABLED", undefined);
+    vi.stubEnv("SITE_URL", "https://app.example.test");
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("keeps legacy and v2 authentication on separate trusted issuer and audience pairs", async () => {
+  it("trusts only the v2 issuer and audience", async () => {
     const { default: config } = await import("../auth.config");
     expect(config.providers).toStrictEqual([
-      {
-        domain: "https://openchat-fixture.convex.site",
-        applicationID: "convex",
-      },
       {
         type: "customJwt",
         applicationID: "convex-auth",
@@ -104,13 +99,12 @@ describe("the installed v2 auth component", () => {
     ]);
   });
 
-  it("fails closed without an explicit redirect origin, even when enabled", () => {
+  it("fails closed without an explicit redirect origin", () => {
     expect([
-      googleV2AllowedOrigins("true", undefined),
-      googleV2AllowedOrigins("true", " "),
-      googleV2AllowedOrigins(undefined, "https://app.example.test"),
-      googleV2AllowedOrigins("true", "https://app.example.test"),
-    ]).toStrictEqual([[], [], [], ["https://app.example.test"]]);
+      googleV2AllowedOrigins(undefined),
+      googleV2AllowedOrigins(" "),
+      googleV2AllowedOrigins("https://app.example.test"),
+    ]).toStrictEqual([[], [], ["https://app.example.test"]]);
     expect(V2_ACCESS_TOKEN_LEEWAY_SECONDS).toBeGreaterThan(300);
     expect(V2_ACCESS_TOKEN_TTL_SECONDS).toBeGreaterThan(
       V2_ACCESS_TOKEN_LEEWAY_SECONDS
@@ -129,10 +123,10 @@ describe("the installed v2 auth component", () => {
     ["ftp://frontend.example.test", []],
     ["not a URL", []],
   ])("normalizes and validates v2 redirect origin %s", (siteUrl, expected) => {
-    expect(googleV2AllowedOrigins("true", siteUrl)).toStrictEqual(expected);
+    expect(googleV2AllowedOrigins(siteUrl)).toStrictEqual(expected);
   });
 
-  it("keeps a v2 session usable with new sign-ins disabled and revokes it when the account is deleted", async () => {
+  it("refreshes a registered v2 session then revokes it and both mappings on owner deletion", async () => {
     const t = convexTest(schema, modules);
     t.registerComponent("auth", authTest.schema, {
       ...authTest.modules,
@@ -146,6 +140,14 @@ describe("the installed v2 auth component", () => {
     const googleAccounts = components.authGoogle.provider;
     const providerAccountId = "fixture-google-account";
     const unrelatedProvider = "other-fixture-google-account";
+    const legacyAccountId = await t.run(
+      async (ctx) =>
+        await ctx.db.insert("authAccounts", {
+          provider: "google",
+          providerAccountId,
+          userId,
+        })
+    );
     const unrelatedUser = await t.run(async (ctx) => {
       const unrelated = await ctx.db.insert("users", { name: "Other fixture" });
       await ctx.runMutation(googleAccounts._internal_dangerous_createAccount, {
@@ -225,13 +227,18 @@ describe("the installed v2 auth component", () => {
       user: { _id: userId },
     });
 
-    await t.run(async (ctx) => {
-      await deleteV2AuthData(ctx, userId);
-    });
+    // Verify the authenticated entry point without running queued external cleanup.
+    vi.useFakeTimers();
+    try {
+      await authenticated.mutation(api.users.deleteAccount, {});
+    } finally {
+      vi.useRealTimers();
+    }
     await expect(
       Promise.all([
         googleUser(providerAccountId),
         googleUser(unrelatedProvider),
+        t.run(async (ctx) => await ctx.db.get("authAccounts", legacyAccountId)),
         authenticated.query(api.users.getCurrentSessionUser, {
           sessionSubject: sessionId,
         }),
@@ -243,7 +250,43 @@ describe("the installed v2 auth component", () => {
       null,
       unrelatedUser,
       null,
+      null,
       { kind: "noSession" },
+    ]);
+  });
+
+  it("does not expose guest or deleted users even when the core has a session", async () => {
+    const t = convexTest(schema, modules);
+    t.registerComponent("auth", authTest.schema, {
+      ...authTest.modules,
+      "../component/appFixture.ts": async () =>
+        await Promise.resolve({ seedSession }),
+    });
+    const users = await t.run(async (ctx) => {
+      const guest = await ctx.db.insert("users", { isAnonymous: true });
+      const deleted = await ctx.db.insert("users", { name: "Deleted fixture" });
+      await ctx.db.delete("users", deleted);
+      return [guest, deleted];
+    });
+    if (!isSeedSession(fixture)) {
+      throw new Error("Expected the in-memory session seeding function");
+    }
+    const results = await Promise.all(
+      users.map(async (userId) => {
+        const subject = await t.mutation(fixture, { userId, hash: userId });
+        const session = t.withIdentity({
+          issuer: `${cloudUrl}/components/auth`,
+          subject,
+        });
+        return await Promise.all([
+          session.query(api.users.getCurrentUser, {}),
+          session.query(api.auth_v2.isAuthenticated, {}),
+        ]);
+      })
+    );
+    expect(results).toStrictEqual([
+      [null, false],
+      [null, false],
     ]);
   });
 });

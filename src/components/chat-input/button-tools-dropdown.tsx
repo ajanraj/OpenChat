@@ -1,4 +1,4 @@
-import { useAuthToken } from "@/integrations/convex/auth-hooks";
+import { useAuthToken } from "@convex-dev/auth/react";
 import { FadersHorizontal, Globe } from "@phosphor-icons/react";
 import { useMutation } from "convex/react";
 import { memo, useCallback, useMemo, useState } from "react";
