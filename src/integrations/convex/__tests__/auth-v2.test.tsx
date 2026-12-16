@@ -285,6 +285,40 @@ describe("switching after the staged Google callback", () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
+  it("restores the saved guest on leaving a still-loading callback with a stale v2 marker", () => {
+    setV2Lane(deployment, true);
+    stored.delete(v2Key);
+    mocks.auth.isLoading = true;
+    mocks.auth.isAuthenticated = false;
+    mocks.token = null;
+    const { rerender } = renderSession();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    mocks.location.pathname = "/privacy";
+    mocks.location.searchStr = "";
+    rerender(session());
+    expect([
+      mocks.replace.mock.calls,
+      stored.get(legacyKey),
+      readV2Lane(deployment),
+    ]).toStrictEqual([[["http://localhost/privacy"]], "legacy-token", false]);
+  });
+
+  it("keeps an existing v2 session when a still-loading callback is left", () => {
+    setV2Lane(deployment, true);
+    mocks.auth.isLoading = true;
+    mocks.auth.isAuthenticated = false;
+    mocks.token = null;
+    const { rerender } = renderSession();
+    mocks.location.pathname = "/privacy";
+    mocks.location.searchStr = "";
+    rerender(session());
+    expect([
+      mocks.replace.mock.calls,
+      stored.get(v2Key),
+      readV2Lane(deployment),
+    ]).toStrictEqual([[], "previous-v2-token", true]);
+  });
+
   it("restores the untouched legacy session on client navigation from the pilot to Terms", () => {
     mocks.location.searchStr = "?googleV2=1";
     mocks.auth.isAuthenticated = false;

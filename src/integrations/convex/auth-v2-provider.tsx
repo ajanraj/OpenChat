@@ -37,21 +37,37 @@ import {
 const sdkStorageKey = (name: string, namespace: string): string =>
   `${name}_${namespace.replaceAll(/[^a-zA-Z0-9]/gu, "")}`;
 
-const getCallbackState = (deployment: string) => {
+const getPilotBootState = (deployment: string) => {
   if (
     typeof window === "undefined" ||
-    !hasGoogleV2Callback(window.location.pathname, window.location.search)
+    !isGoogleV2Page(window.location.pathname, window.location.search)
   ) {
     return null;
   }
+  const activeLane = readV2Lane(deployment);
   try {
+    const namespace = v2StorageNamespace(deployment);
+    const previousToken = window.localStorage.getItem(
+      sdkStorageKey(JWT_STORAGE_KEY, namespace)
+    );
+    const previousRefresh = window.localStorage.getItem(
+      sdkStorageKey(REFRESH_TOKEN_STORAGE_KEY, namespace)
+    );
     return {
-      previousToken: window.localStorage.getItem(
-        sdkStorageKey(JWT_STORAGE_KEY, v2StorageNamespace(deployment))
+      callback: hasGoogleV2Callback(
+        window.location.pathname,
+        window.location.search
       ),
+      previousToken,
+      existingSession:
+        activeLane && (previousToken !== null || previousRefresh !== null),
     };
   } catch {
-    return null;
+    return {
+      callback: false,
+      previousToken: null,
+      existingSession: activeLane,
+    };
   }
 };
 
@@ -95,6 +111,36 @@ const retireLegacySession = async (deployment: string): Promise<void> => {
   }
 };
 
+const finishPilotSignIn = async (deployment: string): Promise<void> => {
+  const previousLane = readV2Lane(deployment);
+  const restorePreviousLane = () => {
+    setV2Lane(deployment, previousLane);
+    toast.error(
+      "Couldn't switch sign-in modes. Check your browser storage settings and try again."
+    );
+  };
+  if (!setV2Lane(deployment, true)) {
+    restorePreviousLane();
+    return;
+  }
+  try {
+    await retireLegacySession(deployment);
+    window.location.replace(
+      isGoogleV2Page(window.location.pathname, window.location.search)
+        ? "/"
+        : window.location.href
+    );
+  } catch {
+    restorePreviousLane();
+  }
+};
+
+const canRestoreLegacy = (
+  abandonedPilot: boolean,
+  isLoading: boolean,
+  token: string | null
+): boolean => abandonedPilot || (!isLoading && token === null);
+
 const V2AuthSession = ({
   children,
   deployment,
@@ -108,13 +154,13 @@ const V2AuthSession = ({
   const token = useAuthToken();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const onPilotPage = useIsGoogleV2Page();
-  const callbackRef = useRef<ReturnType<typeof getCallbackState> | undefined>(
+  const bootState = useRef<ReturnType<typeof getPilotBootState> | undefined>(
     undefined
   );
   const handoffStarted = useRef(false);
   const explicitSignOut = useRef(false);
-  if (callbackRef.current === undefined) {
-    callbackRef.current = getCallbackState(deployment);
+  if (bootState.current === undefined) {
+    bootState.current = getPilotBootState(deployment);
   }
 
   const returnToLegacy = useCallback(
@@ -130,47 +176,29 @@ const V2AuthSession = ({
   // Synchronize the selected browser lane only after Convex confirms the v2
   // session. Cancellation and failed callbacks leave the legacy session alone.
   useEffect(() => {
-    const callback = callbackRef.current;
+    const boot = bootState.current;
     if (
-      callback !== undefined &&
-      callback !== null &&
+      boot?.callback === true &&
       !handoffStarted.current &&
       !isLoading &&
       flowError === null &&
       isAuthenticated &&
       token !== null &&
-      token !== callback.previousToken &&
+      token !== boot.previousToken &&
       onPilotPage
     ) {
       handoffStarted.current = true;
-      void (async () => {
-        const previousLane = readV2Lane(deployment);
-        const restorePreviousLane = () => {
-          setV2Lane(deployment, previousLane);
-          toast.error(
-            "Your browser could not switch the session. Go back to keep your original session."
-          );
-        };
-        if (!setV2Lane(deployment, true)) {
-          restorePreviousLane();
-          return;
-        }
-        try {
-          await retireLegacySession(deployment);
-          window.location.replace(
-            isGoogleV2Page(window.location.pathname, window.location.search)
-              ? "/"
-              : window.location.href
-          );
-        } catch {
-          restorePreviousLane();
-        }
-      })();
-    } else if (
-      !isLoading &&
-      token === null &&
+      void finishPilotSignIn(deployment);
+      return;
+    }
+    // A pilot-only document should restore the old lane immediately when it
+    // leaves the pilot, even if Google's callback is still redeeming its code.
+    const abandonedPilot =
+      boot?.existingSession === false && !handoffStarted.current;
+    if (
       !onPilotPage &&
-      !explicitSignOut.current
+      !explicitSignOut.current &&
+      canRestoreLegacy(abandonedPilot, isLoading, token)
     ) {
       try {
         returnToLegacy(window.location.href);

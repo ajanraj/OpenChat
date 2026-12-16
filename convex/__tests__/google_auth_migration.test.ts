@@ -176,6 +176,19 @@ describe("the staged Google account migration", () => {
     ).resolves.toMatchObject({ isAnonymous: true });
   });
 
+  it("reports an invalid SITE_URL distinctly without creating a Google account", async () => {
+    vi.stubEnv("SITE_URL", "http://frontend.example.test");
+    const t = setup();
+    await expect(
+      t.mutation(internal.google_identity.createForGoogle, {
+        method: { name: "google", profile: verifiedProfile },
+      })
+    ).rejects.toThrow("Set SITE_URL to the HTTPS frontend origin");
+    await expect(
+      t.run(async (ctx) => await ctx.db.query("authAccounts").collect())
+    ).resolves.toStrictEqual([]);
+  });
+
   it("keeps accepting a legacy session when the pilot is off and does not treat another issuer as legacy", async () => {
     vi.stubEnv("AUTH_V2_GOOGLE_ENABLED", undefined);
     const t = setup();

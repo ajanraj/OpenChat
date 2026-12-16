@@ -10,11 +10,13 @@ import { googleV2AllowedOrigins } from "./lib/auth_v2_policy";
 const google = v.object({ name: v.literal("google"), profile: vGoogleProfile });
 
 const assertPilotEnabled = () => {
-  if (
-    googleV2AllowedOrigins(env.AUTH_V2_GOOGLE_ENABLED, env.SITE_URL).length ===
-    0
-  ) {
+  if (env.AUTH_V2_GOOGLE_ENABLED !== "true") {
     throw new ConvexError("Google sign-in with Convex Auth v2 is disabled");
+  }
+  if (googleV2AllowedOrigins("true", env.SITE_URL).length === 0) {
+    throw new ConvexError(
+      "Set SITE_URL to the HTTPS frontend origin to use Google sign-in with Convex Auth v2"
+    );
   }
 };
 
