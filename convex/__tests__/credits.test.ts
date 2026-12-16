@@ -1,5 +1,6 @@
 import type { getAuthUserId } from "@convex-dev/auth/server";
 import { calculateRateLimit, DAY, HOUR } from "@convex-dev/rate-limiter";
+import { getFunctionAddress } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -93,7 +94,16 @@ const NOW = Date.parse("2026-10-14T12:00:00Z");
 // Start of the current window of every bucket charged at NOW
 const WINDOW = NOW - HOUR;
 
-/** Stored state per bucket; check/limit/getValue read and write it with the limiter's own math. */
+// Exercise the real credit() client; only the Convex component mutation is simulated.
+const creditMutation =
+  vi.fn<
+    (
+      fn: unknown,
+      args: { name: string; key: string; count: number }
+    ) => Promise<null>
+  >();
+
+/** Stored state per bucket, using the limiter's window calculations. */
 let buckets: Map<string, { value: number; ts: number }>;
 
 /** The buckets' config: 5 tokens per day or month, with windows starting at WINDOW. */
@@ -113,9 +123,10 @@ const valueOf = (name: string) => buckets.get(name)?.value;
 
 const isMutationCtx = (ctx: object): ctx is MutationCtx => "db" in ctx;
 
-/** A ctx whose db.get finds `user` (or nothing for null), the only ctx use of credits. */
+/** The user lookup and rate limiter component calls used by credits. */
 const ctxFor = (user: { isAnonymous?: boolean } | null): MutationCtx => {
   const ctx = {
+    runMutation: creditMutation,
     db: {
       get: vi
         .fn<() => Promise<{ _id: Id<"users">; isAnonymous?: boolean } | null>>()
@@ -182,6 +193,18 @@ describe("message credits", () => {
       );
       buckets.set(name, { value, ts });
       return await Promise.resolve({ ok: true });
+    });
+    creditMutation.mockImplementation(async (fn, { name, count }) => {
+      if (
+        getFunctionAddress(fn).reference?.endsWith("/creditRateLimit") !== true
+      ) {
+        throw new Error("Expected the limiter's credit mutation");
+      }
+      const bucket = buckets.get(name);
+      if (bucket) {
+        bucket.value += count;
+      }
+      return await Promise.resolve(null);
     });
     mocks.getValue.mockImplementation(
       async (_ctx, name) =>
@@ -329,13 +352,13 @@ describe("message credits", () => {
     });
 
     it("adds back one credit per bucket without reading the user or subscription", async () => {
-      buckets.set("standardMonthly", { value: 5, ts: WINDOW });
+      buckets.set("standardMonthly", { value: 3, ts: WINDOW });
       const entry = { bucket: "standardMonthly", windowStart: WINDOW } as const;
 
       await refundMessageCredit(ctxFor(null), USER_ID, [entry, entry]);
 
-      expect(valueOf("standardMonthly")).toBe(6);
-      expect(mocks.limit).toHaveBeenCalledOnce();
+      expect(valueOf("standardMonthly")).toBe(4);
+      expect(creditMutation).toHaveBeenCalledOnce();
       expect(mocks.hasActivePremium).not.toHaveBeenCalled();
     });
 
@@ -368,9 +391,12 @@ describe("message credits", () => {
         receipt: [{ bucket: "premiumMonthly", windowStart: WINDOW }],
       });
 
-      expect(
-        mocks.limit.mock.calls.map(([, name, options]) => [name, options])
-      ).toStrictEqual([["premiumMonthly", { key: USER_ID, count: -1 }]]);
+      expect(creditMutation).toHaveBeenCalledOnce();
+      expect(creditMutation.mock.calls[0]?.[1]).toMatchObject({
+        name: "premiumMonthly",
+        key: USER_ID,
+        count: 1,
+      });
     });
 
     it.each([
@@ -389,14 +415,14 @@ describe("message credits", () => {
             })
           )
         ).resolves.toBe(ERROR_CODES.UNAUTHORIZED);
+        expect(creditMutation).not.toHaveBeenCalled();
         expect(mocks.limit).not.toHaveBeenCalled();
       }
     );
   });
 });
 
-// refundMessageCredit relies on the limiter accepting negative counts and projecting a
-// bucket to the start of its current window. Guard that behaviour across library upgrades.
+// The refund window guard depends on the limiter's projection across library upgrades.
 describe("rate limiter refund contract", () => {
   const config = {
     kind: "fixed window",
@@ -404,14 +430,6 @@ describe("rate limiter refund contract", () => {
     period: DAY,
     capacity: 20,
   } as const;
-
-  it("adds a consumed token back with a negative count", () => {
-    const charged = calculateRateLimit({ value: 20, ts: 0 }, config, 1000, 1);
-    const refunded = calculateRateLimit(charged, config, 2000, -1);
-
-    expect(charged.value).toBe(19);
-    expect(refunded.value).toBe(20);
-  });
 
   it("projects a bucket to the start of the window it is in", () => {
     expect(calculateRateLimit({ value: 19, ts: 0 }, config, DAY - 1).ts).toBe(

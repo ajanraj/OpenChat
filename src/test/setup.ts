@@ -1,34 +1,5 @@
 import { vi } from "vitest";
 
-// Mock window.matchMedia for tests that use theme detection
-Object.defineProperty(window, "matchMedia", {
-  writable: true,
-  // Without the deprecated addListener/removeListener, which the app doesn't use
-  value: vi.fn<
-    (query: string) => Omit<MediaQueryList, "addListener" | "removeListener">
-  >((query) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addEventListener: vi.fn<MediaQueryList["addEventListener"]>(),
-    removeEventListener: vi.fn<MediaQueryList["removeEventListener"]>(),
-    dispatchEvent: vi.fn<MediaQueryList["dispatchEvent"]>(() => false),
-  })),
-});
-
-// Mock localStorage for tests that use zustand persist
-const localStorageMock = {
-  getItem: vi.fn<Storage["getItem"]>(),
-  setItem: vi.fn<Storage["setItem"]>(),
-  removeItem: vi.fn<Storage["removeItem"]>(),
-  clear: vi.fn<Storage["clear"]>(),
-  length: 0,
-  key: vi.fn<Storage["key"]>(),
-};
-Object.defineProperty(window, "localStorage", {
-  value: localStorageMock,
-});
-
 const noop = () => {
   // No-op
 };
@@ -45,5 +16,37 @@ class ObserverMock implements IntersectionObserver, ResizeObserver {
   disconnect = noop;
   takeRecords = noRecords;
 }
-window.ResizeObserver = ObserverMock;
-window.IntersectionObserver = ObserverMock;
+
+if (typeof window !== "undefined") {
+  // Mock window.matchMedia for tests that use theme detection
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    // Without the deprecated addListener/removeListener, which the app doesn't use
+    value: vi.fn<
+      (query: string) => Omit<MediaQueryList, "addListener" | "removeListener">
+    >((query) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn<MediaQueryList["addEventListener"]>(),
+      removeEventListener: vi.fn<MediaQueryList["removeEventListener"]>(),
+      dispatchEvent: vi.fn<MediaQueryList["dispatchEvent"]>(() => false),
+    })),
+  });
+
+  // Mock localStorage for tests that use zustand persist
+  const localStorageMock = {
+    getItem: vi.fn<Storage["getItem"]>(),
+    setItem: vi.fn<Storage["setItem"]>(),
+    removeItem: vi.fn<Storage["removeItem"]>(),
+    clear: vi.fn<Storage["clear"]>(),
+    length: 0,
+    key: vi.fn<Storage["key"]>(),
+  };
+  Object.defineProperty(window, "localStorage", {
+    value: localStorageMock,
+  });
+
+  window.ResizeObserver = ObserverMock;
+  window.IntersectionObserver = ObserverMock;
+}

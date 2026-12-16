@@ -26,7 +26,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
 
       - name: Install dependencies
         run: bun ci
@@ -46,8 +46,5 @@ jobs:
       - name: Build
         run: bun run build
 
-      # GHSA-mrhx-c7xc-m3w5: zod 3.x has no patched release (fixed in 4.6.6, which we use directly).
-      # The 3.x copy comes from exa-js, which requires zod ^3.22.0 (through 2.27.0, its latest) and only
-      # validates with it in tool-calling helpers; we use search alone. Drop the ignore once exa-js moves to zod 4.
       - name: Audit dependencies
-        run: bun audit --audit-level=high --ignore GHSA-mrhx-c7xc-m3w5
+        run: bun audit --audit-level=high

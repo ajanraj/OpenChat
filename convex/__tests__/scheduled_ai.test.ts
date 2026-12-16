@@ -303,9 +303,9 @@ describe("scheduled_ai", () => {
     it("gives generation a deadline inside the 10-minute action limit", async () => {
       await run(createCtx());
 
-      const timeout = generate.mock.calls[0]?.[0].timeout ?? Infinity;
-      expect(timeout).toBeGreaterThan(0);
-      expect(timeout).toBeLessThanOrEqual(8 * 60 * 1000);
+      expect(generate.mock.calls[0]?.[0]).toMatchObject({
+        timeout: 8 * MINUTE,
+      });
     });
   });
 
@@ -315,7 +315,9 @@ describe("scheduled_ai", () => {
 
       await run(createCtx());
 
-      expect(generate.mock.calls[0]?.[0].timeout).toBe(5 * MINUTE);
+      expect(generate.mock.calls[0]?.[0]).toMatchObject({
+        timeout: 5 * MINUTE,
+      });
     });
 
     it("ends a run that starts after its deadline without charging, a chat, or generating", async () => {

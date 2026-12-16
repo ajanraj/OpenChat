@@ -1,8 +1,7 @@
 /**
- * In-memory stand-in for a mutation ctx (`db`, `scheduler`, `meta`) for unit tests, since
- * convex-test isn't installed. Index queries use the field order declared in the real schema, so
- * a test fails if code queries an index that doesn't exist or out of field order. (The name has
- * two dots so Convex doesn't deploy it and Vitest doesn't run it as a test file.)
+ * In-memory mutation ctx (`db`, `scheduler`, `meta`) for unit tests that inspect
+ * database work and stub scheduled calls. Index queries validate field order against the real
+ * schema. (The name has two dots so Convex doesn't deploy it and Vitest doesn't run it as a test.)
  */
 import { vi } from "vitest";
 import { z } from "zod";
