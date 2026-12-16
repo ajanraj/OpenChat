@@ -1,4 +1,3 @@
-import type { getAuthUserId } from "@convex-dev/auth/server";
 import { calculateRateLimit, DAY, HOUR } from "@convex-dev/rate-limiter";
 import { getFunctionAddress } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -7,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_CODES } from "../../src/lib/error-codes";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import type { getAuthUserId } from "../lib/auth_identity";
 import {
   assertMessageCreditAvailable,
   consumeMessageCredit,
@@ -76,7 +76,7 @@ vi.mock(import("../stripe"), () => ({
   hasActivePremium: mocks.hasActivePremium,
 }));
 
-vi.mock(import("@convex-dev/auth/server"), () => ({
+vi.mock(import("../lib/auth_identity"), () => ({
   getAuthUserId: mocks.getAuthUserId,
 }));
 

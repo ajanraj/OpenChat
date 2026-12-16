@@ -58,7 +58,7 @@ vi.mock("@/components/chat/conversation", () => ({
 }));
 vi.mock("../dialog-auth", () => ({ DialogAuth: () => null }));
 vi.mock("@/components/ui/toast", () => ({ toast: vi.fn() }));
-vi.mock("@convex-dev/auth/react", () => ({ useAuthToken: () => null }));
+vi.mock("@convex-dev/auth-v1/react", () => ({ useAuthToken: () => null }));
 vi.mock("@convex-dev/react-query", () => ({ convexQuery: () => ({}) }));
 vi.mock("@tanstack/react-query", () => ({
 	useQuery: () => ({ data: undefined, isLoading: mocks.isQueryLoading.current }),

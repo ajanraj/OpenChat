@@ -1,4 +1,3 @@
-import { useAuthToken } from "@convex-dev/auth/react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import { useCallback, useState } from "react";
@@ -7,6 +6,7 @@ import { toast } from "sonner";
 import { ConnectorGrid } from "@/components/layout/settings/connectors/ConnectorGrid";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
+import { useAuthToken } from "@/integrations/convex/auth-hooks";
 import { getConnectorConfig } from "@/lib/config/tools";
 import type { ConnectorType } from "@/lib/types";
 import { useUser } from "@/providers/user-provider";

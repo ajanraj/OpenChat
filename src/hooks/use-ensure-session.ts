@@ -1,7 +1,7 @@
-import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { useConvexAuth } from "convex/react";
 import { useCallback, useEffect, useRef } from "react";
 
+import { useAuthActions, useAuthToken } from "@/integrations/convex/auth-hooks";
 import { createSessionGate } from "@/lib/session-gate";
 import type { SessionGate } from "@/lib/session-gate";
 

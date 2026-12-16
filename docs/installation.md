@@ -32,7 +32,9 @@ bunx convex login
 bunx convex dev --once
 ```
 
-This will:
+This creates the dev deployment and sets its URL. If the first push reports missing `AUTH_GOOGLE_ID` or `AUTH_GOOGLE_SECRET`, set both on that deployment in step 4, then rerun `bunx convex dev --once`. The mounted Google component validates those credentials even when the v2 pilot is off.
+
+The setup will:
 
 - Create a new Convex project in your dashboard
 - Generate a `convex/` directory with your schema
@@ -63,13 +65,15 @@ Configure the required and optional Convex environment variables for your applic
 
 ### A. Authentication (Required)
 
-OS Chat uses Convex Auth for authentication with Google OAuth.
+OS Chat uses Convex Auth with Google OAuth. The existing v1 path handles guests and existing sessions. The optional v2 Google pilot is off by default.
 
-1. **Initialize Convex Auth:**
+1. **Initialize the legacy auth keys on a new deployment only:**
 
    ```bash
-   bunx @convex-dev/auth
+   bunx @convex-dev/auth@0.0.100
    ```
+
+   Do not reset `JWT_PRIVATE_KEY` or `JWKS` on an existing deployment during migration.
 
 2. **Set up Google OAuth:**
    - Follow the [Google OAuth Setup Guide](https://labs.convex.dev/auth/config/oauth/google)
@@ -92,6 +96,13 @@ OS Chat uses Convex Auth for authentication with Google OAuth.
    # Set site URL for development
    bunx convex env set SITE_URL http://localhost:3000
    ```
+
+#### Optional: stage Google sign-in on Convex Auth v2
+
+1. Start with a non-production Convex deployment and the flags unset. Keep the old Google callback URI (`/api/auth/callback/google` on the Convex site) and register the separate `/oauth/google/callback` URI on the same Google OAuth client. Set the existing Convex `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, and `SITE_URL` (the exact frontend origin). The v2 component uses the deployment's signing key; the legacy signing keys and account tables stay in place.
+2. Regenerate and check the Convex API on staging with `bunx convex dev --once`. Before enabling either flag, verify an existing v1 Google session and a guest can still start and resume a chat.
+3. Set `AUTH_V2_GOOGLE_ENABLED=true` in the staging Convex deployment and build the staging frontend with `VITE_AUTH_V2_GOOGLE_ENABLED=true`. Existing browsers remain on v1 until they complete a new v2 Google sign-in. The Google subject, not email, maps the verified account to the same app user ID. Chats, settings and billing references are not copied or reassigned. Check returning and new Google accounts, cancellation with a legacy session still present, refresh, logout, account deletion and a streamed message.
+4. To roll back the pilot, disable both flags. This stops new v2 starts but keeps existing v2 tokens working until expiry or sign-out; keep both issuers, callbacks and deletion handlers deployed during that period. Do not remove the legacy guest path or tables, and do not roll deployment code back to v1-only while users still hold v2 sessions. No bulk account migration is required.
 
 ### B. Cloudflare R2 Storage (Required for file uploads)
 

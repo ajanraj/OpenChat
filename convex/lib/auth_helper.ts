@@ -1,9 +1,9 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
 
 import { ERROR_CODES } from "../../src/lib/error-codes";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { getAuthUserId } from "./auth_identity";
 
 /**
  * Ensures the user is authenticated and returns their userId.

@@ -11,14 +11,19 @@
 import type * as account_deletion from "../account_deletion.js";
 import type * as api_keys from "../api_keys.js";
 import type * as auth from "../auth.js";
+import type * as auth_v2 from "../auth_v2.js";
 import type * as chats from "../chats.js";
 import type * as connectors from "../connectors.js";
 import type * as crons from "../crons.js";
 import type * as email from "../email.js";
 import type * as files from "../files.js";
+import type * as google_identity from "../google_identity.js";
 import type * as http from "../http.js";
 import type * as import_export from "../import_export.js";
 import type * as lib_auth_helper from "../lib/auth_helper.js";
+import type * as lib_auth_identity from "../lib/auth_identity.js";
+import type * as lib_auth_profile from "../lib/auth_profile.js";
+import type * as lib_auth_v2_cleanup from "../lib/auth_v2_cleanup.js";
 import type * as lib_cleanup_helper from "../lib/cleanup_helper.js";
 import type * as lib_credits from "../lib/credits.js";
 import type * as lib_fileUploadModels from "../lib/fileUploadModels.js";
@@ -57,14 +62,19 @@ declare const fullApi: ApiFromModules<{
   account_deletion: typeof account_deletion;
   api_keys: typeof api_keys;
   auth: typeof auth;
+  auth_v2: typeof auth_v2;
   chats: typeof chats;
   connectors: typeof connectors;
   crons: typeof crons;
   email: typeof email;
   files: typeof files;
+  google_identity: typeof google_identity;
   http: typeof http;
   import_export: typeof import_export;
   "lib/auth_helper": typeof lib_auth_helper;
+  "lib/auth_identity": typeof lib_auth_identity;
+  "lib/auth_profile": typeof lib_auth_profile;
+  "lib/auth_v2_cleanup": typeof lib_auth_v2_cleanup;
   "lib/cleanup_helper": typeof lib_cleanup_helper;
   "lib/credits": typeof lib_credits;
   "lib/fileUploadModels": typeof lib_fileUploadModels;
@@ -121,6 +131,8 @@ export declare const internal: FilterApi<
 >;
 
 export declare const components: {
+  auth: import("@convex-dev/auth/_generated/component.js").ComponentApi<"auth">;
+  authGoogle: import("@convex-dev/auth/components/google/_generated/component.js").ComponentApi<"authGoogle">;
   rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
   stripe: import("@convex-dev/stripe/_generated/component.js").ComponentApi<"stripe">;
   resend: import("@convex-dev/resend/_generated/component.js").ComponentApi<"resend">;

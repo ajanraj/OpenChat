@@ -1,4 +1,3 @@
-import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useConvexAuth, useMutation } from "convex/react";
@@ -13,6 +12,7 @@ import {
 } from "react";
 
 import { useEnsureSession } from "@/hooks/use-ensure-session";
+import { useAuthActions, useAuthToken } from "@/integrations/convex/auth-hooks";
 import {
   getNextRateLimitReset,
   measureServerClockOffset,
@@ -72,8 +72,8 @@ const UserContext = createContext<UserContextType | undefined>(undefined);
 // setTimeout fires immediately for delays above 2^31 - 1 ms (~24.8 days)
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-/** The account a Convex Auth token was issued to: its subject is `userId|sessionId`. */
-const getTokenUserId = (token: string | null): string | null => {
+/** Cache key only: Convex checks that the connection's verified subject matches. */
+const getTokenSubject = (token: string | null): string | null => {
   const payload = token?.split(".")[1];
   if (payload === undefined || payload === "") {
     return null;
@@ -86,7 +86,7 @@ const getTokenUserId = (token: string | null): string | null => {
       claims !== null &&
       "sub" in claims &&
       typeof claims.sub === "string"
-      ? (claims.sub.split("|")[0] ?? null)
+      ? claims.sub
       : null;
   } catch {
     return null;
@@ -104,12 +104,15 @@ export const UserProvider = ({
 }) => {
   const { signIn, signOut } = useAuthActions();
   const { isLoading: isAuthLoading, isAuthenticated } = useConvexAuth();
-  const sessionUserId = getTokenUserId(useAuthToken());
+  const sessionSubject = getTokenSubject(useAuthToken());
   const ensureSession = useEnsureSession();
 
-  const { data: cachedUser = null, isLoading: isUserLoading } =
+  const { data: cachedSession = null, isLoading: isUserLoading } =
     useTanStackQuery({
-      ...convexQuery(api.users.getCurrentUser, {}),
+      ...convexQuery(
+        api.users.getCurrentSessionUser,
+        sessionSubject === null ? "skip" : { sessionSubject }
+      ),
       // Extended cache for user data to prevent auth flickering: 30 minutes, so user data
       // persists longer
       gcTime: 30 * 60 * 1000,
@@ -119,8 +122,10 @@ export const UserProvider = ({
   // (sign-out here or in another tab, or a rejected token) it is dropped at once, and a new session
   // never sees the previous account's while its own is on the way
   const user =
-    (isAuthLoading || isAuthenticated) && cachedUser?._id === sessionUserId
-      ? cachedUser
+    (isAuthLoading || isAuthenticated) &&
+    sessionSubject !== null &&
+    cachedSession?.sessionSubject === sessionSubject
+      ? cachedSession.user
       : null;
   // Signed in with an account of their own, not as a guest
   const isRegisteredUser = user !== null && user.isAnonymous !== true;
@@ -128,18 +133,18 @@ export const UserProvider = ({
   // A token that turns straight into another account's comes from another tab signing in to it.
   // Convex Auth doesn't hand that token to this tab's connection, which keeps answering as the
   // previous account until the token refreshes (up to an hour), so the tab reloads as the new one
-  const previousSessionUserId = useRef(sessionUserId);
+  const previousSessionSubject = useRef(sessionSubject);
   useEffect(() => {
-    const previous = previousSessionUserId.current;
-    previousSessionUserId.current = sessionUserId;
+    const previous = previousSessionSubject.current;
+    previousSessionSubject.current = sessionSubject;
     if (
       previous !== null &&
-      sessionUserId !== null &&
-      previous !== sessionUserId
+      sessionSubject !== null &&
+      previous !== sessionSubject
     ) {
       window.location.reload();
     }
-  }, [sessionUserId]);
+  }, [sessionSubject]);
 
   // The account's capabilities and settings. Without a user their queries take "skip" args, a key of
   // their own: a disabled query would still return the previous account's cached answer (e.g. an

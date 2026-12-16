@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { processEvent, StripeSubscriptions } from "@convex-dev/stripe";
 import { ConvexError, v } from "convex/values";
 import { Stripe } from "stripe";
@@ -8,6 +7,7 @@ import { api, components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { action } from "./_generated/server";
 import type { ActionCtx, QueryCtx } from "./_generated/server";
+import { getAuthUserId } from "./lib/auth_identity";
 
 const stripeClient = new StripeSubscriptions(components.stripe);
 

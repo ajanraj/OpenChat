@@ -1,4 +1,4 @@
-import type { useAuthActions } from "@convex-dev/auth/react";
+import type { useAuthActions } from "@convex-dev/auth-v1/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { useMutation } from "convex/react";
@@ -34,7 +34,7 @@ vi.mock(import("convex/react"), async (importOriginal) => ({
   // Mutations are never called in these tests
   useMutation: vi.fn<typeof useMutation>(),
 }));
-vi.mock(import("@convex-dev/auth/react"), async (importOriginal) => ({
+vi.mock(import("@convex-dev/auth-v1/react"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAuthActions: () => ({
     signIn: vi.fn<ReturnType<typeof useAuthActions>["signIn"]>(),
@@ -59,6 +59,19 @@ const answer = (name: string, data: CachedAnswer) => {
   queryClient.setQueryData(["convexQuery", name, {}], data);
 };
 
+const answerSession = (user: MockUser | null) => {
+  const active = mocks.tokenUserId.current;
+  const prior = user?._id ?? active;
+  if (prior === null) {
+    return;
+  }
+  const subject = `${prior}|sessions:1`;
+  queryClient.setQueryData(
+    ["convexQuery", "users:getCurrentSessionUser", { sessionSubject: subject }],
+    user === null ? null : { sessionSubject: subject, user }
+  );
+};
+
 const Wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={queryClient}>
     <UserProvider>{children}</UserProvider>
@@ -76,7 +89,7 @@ describe("UserProvider loading", () => {
       defaultOptions: { queries: { retry: false } },
     });
     // getCurrentUser has answered: no user
-    answer("users:getCurrentUser", null);
+    answerSession(null);
   });
 
   afterEach(() => {
@@ -136,7 +149,7 @@ describe("UserProvider loading", () => {
     ({ isAuthenticated, token, cached, user, isLoading }) => {
       mocks.auth.current = { isLoading: false, isAuthenticated };
       mocks.tokenUserId.current = token;
-      answer("users:getCurrentUser", cached);
+      answerSession(cached);
 
       const { result } = renderUser();
 
@@ -160,7 +173,7 @@ describe("UserProvider loading", () => {
     expect(result.current.isLoading).toBeTruthy();
 
     act(() => {
-      answer("users:getCurrentUser", { _id: "users:1", isAnonymous: true });
+      answerSession({ _id: "users:1", isAnonymous: true });
       // TanStack notifies observers on a timer
       vi.advanceTimersByTime(0);
     });
@@ -193,7 +206,7 @@ describe("UserProvider loading", () => {
     ]);
     mocks.auth.current = { isLoading: false, isAuthenticated: true };
     mocks.tokenUserId.current = "users:1";
-    answer("users:getCurrentUser", { _id: "users:1", isAnonymous: false });
+    answerSession({ _id: "users:1", isAnonymous: false });
     const { result, rerender } = renderUser();
     /** The account data the session ending must drop. */
     const accountData = () => ({
@@ -246,7 +259,7 @@ describe("UserProvider loading", () => {
     });
     mocks.auth.current = { isLoading: false, isAuthenticated: true };
     mocks.tokenUserId.current = "users:1";
-    answer("users:getCurrentUser", guest);
+    answerSession(guest);
     const { result } = renderUser();
     expect(result.current.rateLimitStatus?.effectiveRemaining).toBe(0);
 
@@ -282,7 +295,7 @@ describe("UserProvider loading", () => {
     });
     mocks.auth.current = { isLoading: false, isAuthenticated: true };
     mocks.tokenUserId.current = "users:1";
-    answer("users:getCurrentUser", guest);
+    answerSession(guest);
     const { result } = renderUser();
     expect(result.current.rateLimitStatus?.effectiveRemaining).toBe(0);
 

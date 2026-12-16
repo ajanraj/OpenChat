@@ -1,57 +1,12 @@
 import Google from "@auth/core/providers/google";
 import type { GoogleProfile } from "@auth/core/providers/google";
-import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
-import { convexAuth } from "@convex-dev/auth/server";
+import { Anonymous } from "@convex-dev/auth-v1/providers/Anonymous";
+import { convexAuth } from "@convex-dev/auth-v1/server";
 
-import { MODEL_DEFAULT, RECOMMENDED_MODELS } from "../src/lib/config/constants";
-import type { Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
-import { rateLimiter } from "./rateLimiter";
+import { createOpenChatUser } from "./lib/auth_profile";
 
 const GOOGLE_PEOPLE_PHOTOS_ENDPOINT =
   "https://people.googleapis.com/v1/people/me?personFields=photos";
-
-// Helper function to initialize user fields
-const initializeUserFields = () => ({
-  preferredModel: MODEL_DEFAULT,
-  // By default no models are disabled – an empty array means all are enabled
-  disabledModels: [],
-  // Initialize with recommended models as favorites
-  favoriteModels: [...RECOMMENDED_MODELS],
-});
-
-// Helper function to initialize rate limits for new user
-const initializeRateLimits = async (
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  isAnonymous: boolean
-): Promise<void> => {
-  try {
-    // Daily limits based on user type
-    const dailyLimitName = isAnonymous
-      ? "anonymousDaily"
-      : "authenticatedDaily";
-
-    await Promise.all([
-      rateLimiter.limit(ctx, dailyLimitName, {
-        key: userId,
-        count: 0,
-      }),
-      // Monthly limits for all users
-      rateLimiter.limit(ctx, "standardMonthly", {
-        key: userId,
-        count: 0,
-      }),
-      // Initialize premium credits counter for all users (will only be used by premium users)
-      rateLimiter.limit(ctx, "premiumMonthly", {
-        key: userId,
-        count: 0,
-      }),
-    ]);
-  } catch (error) {
-    console.error("Failed to initialize rate limits:", error);
-  }
-};
 
 const readString = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
@@ -188,31 +143,17 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         return existingUserId;
       }
 
-      // Create new user (either anonymous or OAuth)
-      const isAnonymous = type !== "oauth";
-
-      // Build user fields with OAuth profile information if available
-      const baseFields = {
-        isAnonymous,
-        ...initializeUserFields(),
-      };
-
-      const userFields =
+      return await createOpenChatUser(
+        ctx,
+        type !== "oauth",
         type === "oauth"
           ? {
-              ...baseFields,
               ...getOAuthProfileUpdates(profile),
               // OAuth providers have already verified the email
               emailVerificationTime: Date.now(),
             }
-          : baseFields;
-
-      const userId = await ctx.db.insert("users", userFields);
-
-      // Initialize rate limits for new user
-      await initializeRateLimits(ctx, userId, isAnonymous);
-
-      return userId;
+          : {}
+      );
     },
   },
 });

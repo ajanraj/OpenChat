@@ -1,4 +1,4 @@
-import { authTables } from "@convex-dev/auth/server";
+import { authTables } from "@convex-dev/auth-v1/server";
 import { defineSchema, defineTable } from "convex/server";
 
 import { StripeCreditReset, StripeSubscriptionSync } from "./schema/billing";

@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { R2 } from "@convex-dev/r2";
 import { getFunctionName } from "convex/server";
 import type {
@@ -14,6 +13,8 @@ import type { revokeUserConnections } from "../../src/lib/composio-server";
 import { ERROR_CODES } from "../../src/lib/error-codes";
 import type { Id } from "../_generated/dataModel";
 import { revokeDeletedUserAccess } from "../account_deletion";
+import { getAuthUserId } from "../lib/auth_identity";
+import type { deleteV2AuthData } from "../lib/auth_v2_cleanup";
 import { rateLimiter } from "../rateLimiter";
 import type { cancelBillableSubscriptions, hasActivePremium } from "../stripe";
 import { deleteAccount, purgeDeletedUserData } from "../users";
@@ -21,6 +22,7 @@ import { createFakeCtx, createFakeDb } from "./fake_db.testutil";
 import type { FakeCtx, FakeDb } from "./fake_db.testutil";
 
 const mocks = vi.hoisted(() => ({
+  deleteV2AuthData: vi.fn<typeof deleteV2AuthData>().mockResolvedValue(),
   cancelBillableSubscriptions: vi
     .fn<typeof cancelBillableSubscriptions>()
     .mockResolvedValue(),
@@ -29,15 +31,17 @@ const mocks = vi.hoisted(() => ({
     .mockResolvedValue(),
 }));
 
-// Keep the real authTables, which the schema (and so the fake db) needs
-vi.mock(import("@convex-dev/auth/server"), async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock(import("../lib/auth_identity"), () => ({
   getAuthUserId: vi.fn<typeof getAuthUserId>(),
 }));
 
 vi.mock(import("../stripe"), () => ({
   cancelBillableSubscriptions: mocks.cancelBillableSubscriptions,
   hasActivePremium: vi.fn<typeof hasActivePremium>().mockResolvedValue(false),
+}));
+
+vi.mock(import("../lib/auth_v2_cleanup"), () => ({
+  deleteV2AuthData: mocks.deleteV2AuthData,
 }));
 
 vi.mock(import("../../src/lib/composio-server"), () => ({

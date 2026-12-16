@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock(import("@convex-dev/auth/server"), () => ({
+vi.mock(import("../lib/auth_identity"), () => ({
   getAuthUserId: mocks.getAuthUserId,
 }));
 

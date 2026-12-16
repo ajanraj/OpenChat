@@ -1,7 +1,17 @@
-import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { ConvexAuthProvider } from "@convex-dev/auth-v1/react";
 import { ConvexQueryClient } from "@convex-dev/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import { ConvexReactClient } from "convex/react";
+import { useSyncExternalStore } from "react";
+
+import {
+  authLaneKey,
+  GOOGLE_V2_ENABLED,
+  readV2Lane,
+  shouldUseV2Lane,
+  V2_ACCESS_TOKEN_LEEWAY_SECONDS,
+} from "./auth-lane";
+import { AuthV2Provider } from "./auth-v2-provider";
 
 const convexUrl: unknown = import.meta.env.VITE_CONVEX_URL;
 if (typeof convexUrl !== "string") {
@@ -9,7 +19,21 @@ if (typeof convexUrl !== "string") {
     "VITE_CONVEX_URL is not set; add your Convex deployment URL to the environment."
   );
 }
-const client = new ConvexReactClient(convexUrl);
+const laneKey = authLaneKey(convexUrl);
+const getBrowserV2Lane = () =>
+  shouldUseV2Lane({
+    persisted: readV2Lane(convexUrl),
+    enabled: GOOGLE_V2_ENABLED,
+    pathname: window.location.pathname,
+    search: window.location.search,
+  });
+const client = new ConvexReactClient(
+  convexUrl,
+  // Renew v2 JWTs far enough ahead of expiry to cover a full chat request.
+  typeof window !== "undefined" && getBrowserV2Lane()
+    ? { authRefreshTokenLeewaySeconds: V2_ACCESS_TOKEN_LEEWAY_SECONDS }
+    : undefined
+);
 
 /**
  * The app's QueryClient, wired so convexQuery() keys are fetched and kept live through `client`.
@@ -41,6 +65,31 @@ export const createConvexQueryClient = () => {
   return queryClient;
 };
 
-export const ConvexProvider = ({ children }: { children: React.ReactNode }) => (
-  <ConvexAuthProvider client={client}>{children}</ConvexAuthProvider>
-);
+const getSsrV2Lane = () => false;
+
+// A full navigation clears the old Convex connection and query cache together.
+const onStorage = (event: StorageEvent) => {
+  if (event.key === laneKey && event.oldValue !== event.newValue) {
+    window.location.reload();
+  }
+};
+
+const listenForLaneChanges = () => {
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+  };
+};
+
+export const ConvexProvider = ({ children }: { children: React.ReactNode }) => {
+  const v2 = useSyncExternalStore(
+    listenForLaneChanges,
+    getBrowserV2Lane,
+    getSsrV2Lane
+  );
+  return v2 ? (
+    <AuthV2Provider client={client}>{children}</AuthV2Provider>
+  ) : (
+    <ConvexAuthProvider client={client}>{children}</ConvexAuthProvider>
+  );
+};

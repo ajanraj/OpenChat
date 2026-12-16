@@ -1,6 +1,6 @@
 import { Chat as ChatInstance, useChat } from "@ai-sdk/react";
 import type { UIMessage } from "@ai-sdk/react";
-import { useAuthToken } from "@convex-dev/auth/react";
+import { useAuthToken } from "@/integrations/convex/auth-hooks";
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useRouter, useSearch } from "@tanstack/react-router";

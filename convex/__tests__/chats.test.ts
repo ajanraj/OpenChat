@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { R2 } from "@convex-dev/r2";
 import { getFunctionName } from "convex/server";
 import type {
@@ -24,12 +23,11 @@ import {
   searchChats,
 } from "../chats";
 import { bulkImportChat } from "../import_export";
+import { getAuthUserId } from "../lib/auth_identity";
 import { createFakeCtx, createFakeDb } from "./fake_db.testutil";
 import type { FakeCtx, FakeDb } from "./fake_db.testutil";
 
-// Keep the real authTables, which the schema (and so the fake db) needs
-vi.mock(import("@convex-dev/auth/server"), async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock(import("../lib/auth_identity"), () => ({
   getAuthUserId: vi.fn<typeof getAuthUserId>(),
 }));
 

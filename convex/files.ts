@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { R2 } from "@convex-dev/r2";
 import {
   paginationOptsValidator,
@@ -25,6 +24,7 @@ import {
 } from "./_generated/server";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { assertServerSecret } from "./lib/auth_helper";
+import { getAuthUserId } from "./lib/auth_identity";
 import {
   scheduleDeletedUploadCheck,
   uploadRecheckTime,

@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 
 import { MODEL_DEFAULT } from "../src/lib/config/constants";
@@ -6,6 +5,7 @@ import { ERROR_CODES } from "../src/lib/error-codes";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
+import { getAuthUserId } from "./lib/auth_identity";
 import { Profile } from "./schema/profile";
 
 const MAX_PROFILES = 5;

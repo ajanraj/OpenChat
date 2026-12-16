@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import type { Infer } from "convex/values";
 
@@ -17,28 +16,46 @@ import {
   ensureAuthenticated,
   getCurrentUserOrNull,
 } from "./lib/auth_helper";
+import { getAuthUserId } from "./lib/auth_identity";
+import { deleteV2AuthData } from "./lib/auth_v2_cleanup";
 import { deleteAuthAccounts, purgeUserDataBatch } from "./lib/cleanup_helper";
 import * as credits from "./lib/credits";
 import { rateLimiter } from "./rateLimiter";
 import { User } from "./schema/user";
 import { hasActivePremium } from "./stripe";
 
+const userDocument = v.object({
+  _id: v.id("users"),
+  _creationTime: v.number(),
+  ...User.fields,
+});
+
 export const getCurrentUser = query({
   args: {},
-  returns: v.union(
-    v.null(),
-    v.object({
-      _id: v.id("users"),
-      _creationTime: v.number(),
-      ...User.fields,
-    })
-  ),
+  returns: v.union(v.null(), userDocument),
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) {
       return null;
     }
     return await ctx.db.get("users", userId);
+  },
+});
+
+/** Bind a cached profile to the session this connection actually authenticated. */
+export const getCurrentSessionUser = query({
+  args: { sessionSubject: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ sessionSubject: v.string(), user: userDocument })
+  ),
+  handler: async (ctx, { sessionSubject }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (identity?.subject !== sessionSubject) {
+      return null;
+    }
+    const user = await getCurrentUserOrNull(ctx);
+    return user === null ? null : { sessionSubject, user };
   },
 });
 
@@ -285,6 +302,7 @@ export const deleteAccount = mutation({
       return null;
     }
 
+    await deleteV2AuthData(ctx, userId);
     await deleteAuthAccounts(ctx, userId);
     await ctx.db.delete("users", userId);
     await ctx.scheduler.runAfter(0, internal.users.purgeDeletedUserData, {

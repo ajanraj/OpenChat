@@ -1,10 +1,13 @@
-import { useAuthActions } from "@convex-dev/auth/react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { HeaderGoBack } from "@/components/header-go-back";
 import { Button } from "@/components/ui/button";
 import { TextHoverEffect } from "@/components/ui/text-hover-effect";
+import {
+  useAuthActions,
+  useOAuthError,
+} from "@/integrations/convex/auth-hooks";
 import { APP_NAME } from "@/lib/config/constants";
 
 const LoginPage = () => {
@@ -12,6 +15,8 @@ const LoginPage = () => {
   const [error, setError] = useState<string | null>(null);
 
   const { signIn } = useAuthActions();
+  const oauthError = useOAuthError();
+  const signInError = error ?? oauthError;
 
   const handleSignInWithGoogle = async () => {
     try {
@@ -19,10 +24,10 @@ const LoginPage = () => {
       setError(null);
 
       await signIn("google");
-    } catch (signInError: unknown) {
+    } catch (error_: unknown) {
       setIsLoading(false);
-      if (signInError instanceof Error) {
-        setError(signInError.message);
+      if (error_ instanceof Error) {
+        setError(error_.message);
       } else {
         setError("An unexpected error occurred. Please try again.");
       }
@@ -46,9 +51,12 @@ const LoginPage = () => {
               Sign in below to increase your message limits.
             </p>
           </div>
-          {error !== null && error !== "" ? (
+          {signInError !== null && signInError !== "" ? (
             <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              {error}
+              {signInError}
+              <a href="/" className="ml-2 underline">
+                Go back
+              </a>
             </div>
           ) : null}
           <div className="mt-8">
