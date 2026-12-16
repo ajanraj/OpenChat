@@ -164,14 +164,12 @@ const requireAttachableUpload = async (
     throw new ConvexError(ERROR_CODES.UNAUTHORIZED);
   }
   // Generated images come from our image models; user uploads need a file-capable chat model.
-  if (
-    !(
-      args.isGenerated ||
-      (chat.model !== undefined &&
-        chat.model !== "" &&
-        supportsFileUploadModel(chat.model))
-    )
-  ) {
+  if (!(
+    args.isGenerated ||
+    (chat.model !== undefined &&
+      chat.model !== "" &&
+      supportsFileUploadModel(chat.model))
+  )) {
     throw new ConvexError(ERROR_CODES.UNSUPPORTED_MODEL);
   }
   return row;

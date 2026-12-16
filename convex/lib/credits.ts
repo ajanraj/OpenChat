@@ -151,7 +151,7 @@ export const consumeMessageCredit = async (
  * Returns a credit charged by consumeMessageCredit to exactly the buckets on its receipt,
  * whatever the user's subscription is now. Call it only when the generation itself
  * failed (provider or server error), never for user aborts or failed saves.
- * A negative count adds a token back, once per bucket. A bucket whose charged window has
+ * Restore one token per bucket, up to its capacity. A bucket whose charged window has
  * since ended is skipped: that window's tokens are gone, and adding one now would grant
  * an extra credit in the new window.
  */
@@ -171,6 +171,6 @@ export const refundMessageCredit = async (
     if (calculateRateLimit({ value, ts }, config, now).ts !== windowStart) {
       return;
     }
-    await rateLimiter.limit(ctx, name, { key: userId, count: -1 });
+    await rateLimiter.credit(ctx, name, { key: userId, count: 1 });
   });
 };

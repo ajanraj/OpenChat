@@ -161,13 +161,11 @@ const constantTimeEqual = (provided: string, expected: string): boolean => {
  */
 export const assertServerSecret = (provided: string): void => {
   const expected = process.env.SERVER_ROUTE_SECRET;
-  if (
-    !(
-      expected !== undefined &&
-      expected !== "" &&
-      constantTimeEqual(provided, expected)
-    )
-  ) {
+  if (!(
+    expected !== undefined &&
+    expected !== "" &&
+    constantTimeEqual(provided, expected)
+  )) {
     throw new ConvexError(ERROR_CODES.UNAUTHORIZED);
   }
 };

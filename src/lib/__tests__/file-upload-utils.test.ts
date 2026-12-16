@@ -1,5 +1,7 @@
+import { File as NodeFile } from "node:buffer";
+
 import type { FileUIPart } from "ai";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createOptimisticAttachments,
@@ -9,6 +11,15 @@ import {
 const BLOB_URL_PATTERN = /^blob:/u;
 
 describe(createOptimisticAttachments, () => {
+  // Vitest 5 cannot convert jsdom 31 Blobs for createObjectURL. Use real Node files and URLs.
+  beforeEach(() => {
+    vi.stubGlobal("File", NodeFile);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("creates FileUIPart array from files", () => {
     const mockFile1 = new File(["content1"], "test1.txt", {
       type: "text/plain",
