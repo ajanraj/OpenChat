@@ -33,6 +33,7 @@ describe("the staged Google account migration", () => {
     vi.stubEnv("AUTH_V2_GOOGLE_ENABLED", "true");
     vi.stubEnv("CONVEX_SITE_URL", legacyIssuer);
     vi.stubEnv("CONVEX_CLOUD_URL", "https://openchat-fixture.convex.cloud");
+    vi.stubEnv("SITE_URL", "https://app.example.test");
   });
 
   afterEach(() => {
@@ -105,6 +106,50 @@ describe("the staged Google account migration", () => {
       undefined,
       undefined,
     ]);
+  });
+
+  it("does not replace a legacy photo with an OIDC placeholder and clears omitted or unverified fields", async () => {
+    const t = setup();
+    const legacyPhoto = "https://images.example.test/custom-profile.png";
+    const userId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("users", {
+        email: verifiedProfile.email,
+        emailVerificationTime: 1,
+        image: legacyPhoto,
+      });
+      await ctx.db.insert("authAccounts", {
+        provider: "google",
+        providerAccountId: subject,
+        userId: id,
+      });
+      return id;
+    });
+    await t.mutation(internal.google_identity.syncGoogleProfile, {
+      userId,
+      method: {
+        name: "google",
+        profile: {
+          ...verifiedProfile,
+          picture: "https://images.example.test/default.png",
+        },
+      },
+    });
+    const readUser = async () =>
+      await t.run(async (ctx) => await ctx.db.get("users", userId));
+    await expect(readUser()).resolves.toMatchObject({ image: legacyPhoto });
+    await t.mutation(internal.google_identity.syncGoogleProfile, {
+      userId,
+      method: {
+        name: "google",
+        profile: { ...verifiedProfile, emailVerified: false },
+      },
+    });
+    const user = await readUser();
+    expect([
+      user?.email,
+      user?.emailVerificationTime,
+      user?.image,
+    ]).toStrictEqual([undefined, undefined, undefined]);
   });
 
   it("refuses a Google mapping to a guest or to a different account", async () => {

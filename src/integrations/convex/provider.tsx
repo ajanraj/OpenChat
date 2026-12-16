@@ -1,15 +1,21 @@
 import { ConvexAuthProvider } from "@convex-dev/auth-v1/react";
 import { ConvexQueryClient } from "@convex-dev/react-query";
 import { QueryClient } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getCookie } from "@tanstack/react-start/server";
 import { ConvexReactClient } from "convex/react";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
+
+import { V2_ACCESS_TOKEN_LEEWAY_SECONDS } from "@/convex/lib/auth_v2_policy";
 
 import {
+  authLaneCookieKey,
   authLaneKey,
   GOOGLE_V2_ENABLED,
+  readBrowserV2LaneCookie,
   readV2Lane,
   shouldUseV2Lane,
-  V2_ACCESS_TOKEN_LEEWAY_SECONDS,
 } from "./auth-lane";
 import { AuthV2Provider } from "./auth-v2-provider";
 
@@ -65,7 +71,9 @@ export const createConvexQueryClient = () => {
   return queryClient;
 };
 
-const getSsrV2Lane = () => false;
+const readHydrationLaneCookie = createIsomorphicFn()
+  .server(() => getCookie(authLaneCookieKey(convexUrl)) === "active")
+  .client(() => readBrowserV2LaneCookie(convexUrl));
 
 // A full navigation clears the old Convex connection and query cache together.
 const onStorage = (event: StorageEvent) => {
@@ -82,10 +90,29 @@ const listenForLaneChanges = () => {
 };
 
 export const ConvexProvider = ({ children }: { children: React.ReactNode }) => {
+  const { pathname, searchStr } = useRouterState({
+    select: (state) => state.location,
+  });
+  // Pick a lane once per document. A non-credential cookie mirrors the local
+  // selection so SSR and normal hydration mount the same SDK. If a browser
+  // omits cookies, fall back to its own persisted selection after hydration.
+  // oxlint-disable-next-line react/hook-use-state -- Initial SDK choice is immutable until full navigation.
+  const [bootLane] = useState(() => {
+    const hydration = shouldUseV2Lane({
+      persisted: readHydrationLaneCookie(),
+      enabled: GOOGLE_V2_ENABLED,
+      pathname,
+      search: searchStr,
+    });
+    return {
+      hydration,
+      browser: typeof window === "undefined" ? hydration : getBrowserV2Lane(),
+    };
+  });
   const v2 = useSyncExternalStore(
     listenForLaneChanges,
-    getBrowserV2Lane,
-    getSsrV2Lane
+    () => bootLane.browser,
+    () => bootLane.hydration
   );
   return v2 ? (
     <AuthV2Provider client={client}>{children}</AuthV2Provider>

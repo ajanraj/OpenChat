@@ -5,12 +5,16 @@ import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { env, internalQuery } from "./_generated/server";
+import {
+  googleV2AllowedOrigins,
+  V2_ACCESS_TOKEN_TTL_SECONDS,
+  V2_SESSION_MAX_AGE_SECONDS,
+} from "./lib/auth_v2_policy";
 
 const authV2 = setupConvexAuth({
   component: components.auth,
-  // Server chat requests retain the same access token for a stream that can
-  // run for 300 seconds; the v2 default of 60 seconds is too short.
-  accessTokenTtlSeconds: 3600,
+  accessTokenTtlSeconds: V2_ACCESS_TOKEN_TTL_SECONDS,
+  sessionMaxLifetimeSeconds: V2_SESSION_MAX_AGE_SECONDS,
 });
 
 export const { signOut, refreshSession, isAuthenticated } = authV2;
@@ -26,10 +30,10 @@ export const { startSignInWithGoogle, completeSignInWithGoogle } = setupGoogle(
   authV2,
   {
     component: components.authGoogle,
-    allowedRedirectOrigins:
-      env.AUTH_V2_GOOGLE_ENABLED === "true"
-        ? [env.SITE_URL ?? "http://localhost:3000"]
-        : [],
+    allowedRedirectOrigins: googleV2AllowedOrigins(
+      env.AUTH_V2_GOOGLE_ENABLED,
+      env.SITE_URL
+    ),
   }
 ).attachUserCallbacks({
   createUser: internal.google_identity.createForGoogle,

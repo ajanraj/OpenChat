@@ -23,22 +23,25 @@ import { api } from "@/convex/_generated/api";
 import { V2AuthContext } from "./auth-hooks";
 import type { V2AuthState } from "./auth-hooks";
 import {
-  authLaneKey,
   GOOGLE_V2_ENABLED,
   GOOGLE_V2_PATH,
   hasGoogleV2Callback,
   isGoogleV2Page,
+  readV2Lane,
+  repairV2LaneCookie,
+  setV2Lane,
+  useIsGoogleV2Page,
   v2StorageNamespace,
 } from "./auth-lane";
-
-const onPilotPage = (): boolean =>
-  isGoogleV2Page(window.location.pathname, window.location.search);
 
 const sdkStorageKey = (name: string, namespace: string): string =>
   `${name}_${namespace.replaceAll(/[^a-zA-Z0-9]/gu, "")}`;
 
 const getCallbackState = (deployment: string) => {
-  if (!hasGoogleV2Callback(window.location.pathname, window.location.search)) {
+  if (
+    typeof window === "undefined" ||
+    !hasGoogleV2Callback(window.location.pathname, window.location.search)
+  ) {
     return null;
   }
   try {
@@ -64,7 +67,7 @@ const getOAuthErrorMessage = (
 };
 
 /** Close only this browser's previous session, after v2 has authenticated. */
-const retireLegacySession = (deployment: string): void => {
+const retireLegacySession = async (deployment: string): Promise<void> => {
   const jwtKey = sdkStorageKey(JWT_STORAGE_KEY, deployment);
   const previous = window.localStorage.getItem(jwtKey);
   for (const name of [
@@ -75,11 +78,20 @@ const retireLegacySession = (deployment: string): void => {
     window.localStorage.removeItem(sdkStorageKey(name, deployment));
   }
   if (previous !== null) {
-    const client = new ConvexHttpClient(deployment);
-    client.setAuth(previous);
-    void client.action(api.auth.signOut, {}).catch(() => {
-      // If offline, the old credentials are still removed from this browser.
+    const client = new ConvexHttpClient(deployment, {
+      auth: previous,
+      fetch: async (request, options) =>
+        await fetch(request, {
+          ...options,
+          keepalive: true,
+          signal: AbortSignal.timeout(2500),
+        }),
     });
+    try {
+      await client.action(api.auth.signOut, {});
+    } catch {
+      // A timeout, expired JWT or offline error cannot restore local credentials.
+    }
   }
 };
 
@@ -95,18 +107,22 @@ const V2AuthSession = ({
   const { flowError } = useOauth();
   const token = useAuthToken();
   const { isAuthenticated, isLoading } = useConvexAuth();
-  const laneKey = authLaneKey(deployment);
+  const onPilotPage = useIsGoogleV2Page();
   const callbackRef = useRef<ReturnType<typeof getCallbackState> | undefined>(
     undefined
   );
+  const handoffStarted = useRef(false);
   if (callbackRef.current === undefined) {
     callbackRef.current = getCallbackState(deployment);
   }
 
-  const returnToLegacy = useCallback(() => {
-    window.localStorage.removeItem(laneKey);
-    window.location.replace("/");
-  }, [laneKey]);
+  const returnToLegacy = useCallback(
+    (destination = "/") => {
+      setV2Lane(deployment, false);
+      window.location.replace(destination);
+    },
+    [deployment]
+  );
 
   // Synchronize the selected browser lane only after Convex confirms the v2
   // session. Cancellation and failed callbacks leave the legacy session alone.
@@ -115,31 +131,41 @@ const V2AuthSession = ({
     if (
       callback !== undefined &&
       callback !== null &&
+      !handoffStarted.current &&
       !isLoading &&
       flowError === null &&
       isAuthenticated &&
       token !== null &&
       token !== callback.previousToken &&
-      onPilotPage()
+      onPilotPage
     ) {
-      try {
-        window.localStorage.setItem(laneKey, "active");
-        retireLegacySession(deployment);
-        window.location.replace("/");
-      } catch {
-        toast.error(
-          "Your browser could not switch the session. Go back to keep your original session."
-        );
-      }
-    } else if (!isLoading && token === null && !onPilotPage()) {
-      returnToLegacy();
+      handoffStarted.current = true;
+      void (async () => {
+        try {
+          setV2Lane(deployment, true);
+          await retireLegacySession(deployment);
+          window.location.replace(
+            isGoogleV2Page(window.location.pathname, window.location.search)
+              ? "/"
+              : window.location.href
+          );
+        } catch {
+          toast.error(
+            "Your browser could not switch the session. Go back to keep your original session."
+          );
+        }
+      })();
+    } else if (!isLoading && token === null && !onPilotPage) {
+      returnToLegacy(window.location.href);
+    } else if (isAuthenticated && token !== null && readV2Lane(deployment)) {
+      repairV2LaneCookie(deployment);
     }
   }, [
     deployment,
     flowError,
     isAuthenticated,
     isLoading,
-    laneKey,
+    onPilotPage,
     returnToLegacy,
     token,
   ]);
@@ -165,12 +191,7 @@ const V2AuthSession = ({
         return { signingIn: false, redirect: result.redirect };
       },
       async signOut() {
-        try {
-          await signOut();
-        } catch {
-          toast.error("Couldn't sign out. Please try again.");
-          return;
-        }
+        await signOut();
         returnToLegacy();
       },
     }),

@@ -5,11 +5,15 @@ import type { Id } from "./_generated/dataModel";
 import { env, internalMutation } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { createOpenChatUser } from "./lib/auth_profile";
+import { googleV2AllowedOrigins } from "./lib/auth_v2_policy";
 
 const google = v.object({ name: v.literal("google"), profile: vGoogleProfile });
 
 const assertPilotEnabled = () => {
-  if (env.AUTH_V2_GOOGLE_ENABLED !== "true") {
+  if (
+    googleV2AllowedOrigins(env.AUTH_V2_GOOGLE_ENABLED, env.SITE_URL).length ===
+    0
+  ) {
     throw new ConvexError("Google sign-in with Convex Auth v2 is disabled");
   }
 };
@@ -66,15 +70,16 @@ export const syncGoogleProfile = internalMutation({
     }
 
     const verifiedEmail =
-      profile.emailVerified &&
-      profile.email !== undefined &&
-      profile.email !== ""
-        ? { email: profile.email, emailVerificationTime: Date.now() }
-        : {};
+      profile.emailVerified && profile.email !== "" ? profile.email : undefined;
     await ctx.db.patch("users", userId, {
-      ...verifiedEmail,
+      email: verifiedEmail,
+      emailVerificationTime:
+        verifiedEmail === undefined ? undefined : Date.now(),
       ...(profile.name === undefined ? {} : { name: profile.name }),
-      ...(profile.picture === undefined ? {} : { image: profile.picture }),
+      // The stable v2 Google API has only an OIDC picture URL; it cannot
+      // distinguish a custom photo from Google's generated placeholder. Do
+      // not overwrite a People API-verified legacy photo with that URL.
+      ...(profile.picture === undefined ? { image: undefined } : {}),
     });
     return null;
   },

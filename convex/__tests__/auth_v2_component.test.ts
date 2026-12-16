@@ -13,8 +13,13 @@ import { v } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { api } from "../_generated/api";
+import { api, components } from "../_generated/api";
 import { deleteV2AuthData } from "../lib/auth_v2_cleanup";
+import {
+  googleV2AllowedOrigins,
+  V2_ACCESS_TOKEN_LEEWAY_SECONDS,
+  V2_ACCESS_TOKEN_TTL_SECONDS,
+} from "../lib/auth_v2_policy";
 import schema from "../schema";
 
 const modules = import.meta.glob([
@@ -99,6 +104,19 @@ describe("the installed v2 auth component", () => {
     ]);
   });
 
+  it("fails closed without an explicit redirect origin, even when enabled", () => {
+    expect([
+      googleV2AllowedOrigins("true", undefined),
+      googleV2AllowedOrigins("true", " "),
+      googleV2AllowedOrigins(undefined, "https://app.example.test"),
+      googleV2AllowedOrigins("true", "https://app.example.test"),
+    ]).toStrictEqual([[], [], [], ["https://app.example.test"]]);
+    expect(V2_ACCESS_TOKEN_LEEWAY_SECONDS).toBeGreaterThan(300);
+    expect(V2_ACCESS_TOKEN_TTL_SECONDS).toBeGreaterThan(
+      V2_ACCESS_TOKEN_LEEWAY_SECONDS
+    );
+  });
+
   it("keeps a v2 session usable with new sign-ins disabled and revokes it when the account is deleted", async () => {
     const t = convexTest(schema, modules);
     t.registerComponent("auth", authTest.schema, {
@@ -110,6 +128,29 @@ describe("the installed v2 auth component", () => {
     const userId = await t.run(
       async (ctx) => await ctx.db.insert("users", { name: "Fixture member" })
     );
+    const googleAccounts = components.authGoogle.provider;
+    const providerAccountId = "fixture-google-account";
+    const unrelatedProvider = "other-fixture-google-account";
+    const unrelatedUser = await t.run(async (ctx) => {
+      const unrelated = await ctx.db.insert("users", { name: "Other fixture" });
+      await ctx.runMutation(googleAccounts._internal_dangerous_createAccount, {
+        providerAccountId,
+        userId,
+      });
+      await ctx.runMutation(googleAccounts._internal_dangerous_createAccount, {
+        providerAccountId: unrelatedProvider,
+        userId: unrelated,
+      });
+      return unrelated;
+    });
+    const googleUser = async (provider: string) =>
+      await t.run(
+        async (ctx) =>
+          await ctx.runQuery(googleAccounts.getUserIdByAccount, {
+            providerAccountId: provider,
+          })
+      );
+    await expect(googleUser(providerAccountId)).resolves.toBe(userId);
     const bytes = await crypto.subtle.digest(
       "SHA-256",
       new TextEncoder().encode(refreshToken)
@@ -149,7 +190,7 @@ describe("the installed v2 auth component", () => {
     }).toStrictEqual({
       issuer: `${cloudUrl}/components/auth`,
       subject: sessionId,
-      lifetime: 3600,
+      lifetime: 600,
     });
     const authenticated = t.withIdentity({
       issuer: claims.iss,
@@ -173,14 +214,21 @@ describe("the installed v2 auth component", () => {
       await deleteV2AuthData(ctx, userId);
     });
     await expect(
-      authenticated.query(api.users.getCurrentSessionUser, {
-        sessionSubject: sessionId,
-      })
-    ).resolves.toBeNull();
-    await expect(
-      t.mutation(api.auth_v2.refreshSession, {
-        refreshToken: rotated.tokens.refreshToken,
-      })
-    ).resolves.toStrictEqual({ kind: "noSession" });
+      Promise.all([
+        googleUser(providerAccountId),
+        googleUser(unrelatedProvider),
+        authenticated.query(api.users.getCurrentSessionUser, {
+          sessionSubject: sessionId,
+        }),
+        t.mutation(api.auth_v2.refreshSession, {
+          refreshToken: rotated.tokens.refreshToken,
+        }),
+      ])
+    ).resolves.toStrictEqual([
+      null,
+      unrelatedUser,
+      null,
+      { kind: "noSession" },
+    ]);
   });
 });

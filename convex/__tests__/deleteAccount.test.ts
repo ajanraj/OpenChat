@@ -145,6 +145,7 @@ describe("account deletion", () => {
 
       await expect(asHandler(deleteAccount)(ctx, {})).resolves.toBeNull();
       expect(db.stats.writes).toBe(0);
+      expect(mocks.deleteV2AuthData).not.toHaveBeenCalled();
       expect(ctx.scheduler.runAfter).not.toHaveBeenCalled();
     });
 
@@ -160,6 +161,11 @@ describe("account deletion", () => {
       const ctx = createFakeCtx(db);
 
       await expect(asHandler(deleteAccount)(ctx, {})).resolves.toBeNull();
+
+      expect(mocks.deleteV2AuthData).toHaveBeenCalledExactlyOnceWith(
+        ctx,
+        userId
+      );
 
       expect({
         users: db.all("users").map((u) => u._id),

@@ -7,6 +7,8 @@ export const deleteV2AuthData = async (
   ctx: MutationCtx,
   userId: Id<"users">
 ): Promise<void> => {
+  // Auth v2.1 caps accounts at 100 sessions. Revoking a session deletes its
+  // row now, and the component batches refresh-token deletion asynchronously.
   const sessions = await ctx.runQuery(components.auth.public.listSessions, {
     userId,
   });

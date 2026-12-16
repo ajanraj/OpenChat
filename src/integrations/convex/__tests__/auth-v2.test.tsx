@@ -1,11 +1,27 @@
 import type { ConvexAuthActionsContextType } from "@convex-dev/auth/react";
-import { cleanup, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexReactClient } from "convex/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { authLaneKey, shouldUseV2Lane, v2StorageNamespace } from "../auth-lane";
+import { api } from "@/convex/_generated/api";
+
+import { useAuthActions } from "../auth-hooks";
+import {
+  authLaneCookieKey,
+  authLaneKey,
+  readV2LaneCookie,
+  setV2Lane,
+  shouldUseV2Lane,
+  v2StorageNamespace,
+} from "../auth-lane";
 import { AuthV2Provider } from "../auth-v2-provider";
 
 const deployment = "https://openchat-fixture.convex.cloud";
@@ -18,7 +34,9 @@ const mocks = vi.hoisted(() => ({
   token: null as null | string,
   flowError: null as null | { error: "ACCESS_DENIED" },
   signOut: vi.fn<() => Promise<void>>().mockResolvedValue(),
+  revokeLegacySession: vi.fn<typeof ConvexHttpClient.prototype.action>(),
   replace: vi.fn<(path: string) => void>(),
+  location: { pathname: "/auth/", searchStr: "" },
 }));
 
 vi.mock(import("@convex-dev/auth/react"), async (original) => ({
@@ -47,6 +65,15 @@ vi.mock(import("convex/react"), async (original) => ({
   useConvexAuth: () => ({ ...mocks.auth, isRefreshing: false }),
 }));
 
+vi.mock(import("../auth-lane"), async (original) => {
+  const lane = await original();
+  return {
+    ...lane,
+    useIsGoogleV2Page: () =>
+      lane.isGoogleV2Page(mocks.location.pathname, mocks.location.searchStr),
+  };
+});
+
 describe("selecting the staged auth lane", () => {
   it.each([
     [false, false, "/auth", "?googleV2=1", false],
@@ -66,14 +93,25 @@ describe("selecting the staged auth lane", () => {
   it("uses a different token namespace for v2", () => {
     expect(v2StorageNamespace(deployment)).not.toBe(deployment);
   });
+
+  it("matches only a deployment-scoped, non-credential SSR lane cookie", () => {
+    const cookie = `${authLaneCookieKey(deployment)}=active`;
+    expect(
+      readV2LaneCookie(deployment, `sidebarOpen=true; ${cookie}`)
+    ).toBeTruthy();
+    expect(
+      readV2LaneCookie("https://different.convex.cloud", cookie)
+    ).toBeFalsy();
+    expect(readV2LaneCookie(deployment, `unrelated-${cookie}`)).toBeFalsy();
+  });
 });
 
-const renderSession = () =>
-  render(
-    <AuthV2Provider client={new ConvexReactClient(deployment)}>
-      <div>Application</div>
-    </AuthV2Provider>
-  );
+const session = () => (
+  <AuthV2Provider client={new ConvexReactClient(deployment)}>
+    <div>Application</div>
+  </AuthV2Provider>
+);
+const renderSession = () => render(session());
 
 describe("switching after the staged Google callback", () => {
   let stored: Map<string, string>;
@@ -92,12 +130,26 @@ describe("switching after the staged Google callback", () => {
         stored.delete(key);
       },
     });
+    mocks.location.pathname = "/auth/";
+    mocks.location.searchStr = "?googleV2=1&convexAuthCode=fixture";
     vi.stubGlobal("location", {
-      pathname: "/auth/",
-      search: "?googleV2=1&convexAuthCode=fixture",
+      get href() {
+        return `http://localhost${mocks.location.pathname}${mocks.location.searchStr}`;
+      },
+      get pathname() {
+        return mocks.location.pathname;
+      },
+      get search() {
+        return mocks.location.searchStr;
+      },
+      hash: "",
+      protocol: "http:",
       replace: mocks.replace,
     });
-    vi.spyOn(ConvexHttpClient.prototype, "action").mockResolvedValue(null);
+    mocks.revokeLegacySession.mockReset().mockResolvedValue(null);
+    vi.spyOn(ConvexHttpClient.prototype, "action").mockImplementation(
+      mocks.revokeLegacySession
+    );
     mocks.token = "confirmed-v2-token";
     mocks.auth.isAuthenticated = true;
     mocks.auth.isLoading = false;
@@ -107,6 +159,7 @@ describe("switching after the staged Google callback", () => {
 
   afterEach(() => {
     cleanup();
+    setV2Lane(deployment, false);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -135,10 +188,69 @@ describe("switching after the staged Google callback", () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
-  it("moves this browser to v2 only once a new token is confirmed", () => {
+  it("waits for server revocation before navigating once a new token is confirmed", async () => {
+    const finishSignOut = Promise.withResolvers<null>();
+    mocks.revokeLegacySession.mockReturnValueOnce(finishSignOut.promise);
     renderSession();
+    expect([
+      stored.get(laneKey),
+      readV2LaneCookie(deployment, document.cookie),
+      stored.has(legacyKey),
+    ]).toStrictEqual(["active", true, false]);
+    expect(mocks.revokeLegacySession).toHaveBeenCalledExactlyOnceWith(
+      api.auth.signOut,
+      {}
+    );
+    expect(mocks.replace).not.toHaveBeenCalled();
+    await act(async () => {
+      finishSignOut.resolve(null);
+      await finishSignOut.promise;
+    });
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith("/");
+  });
+
+  it("keeps the confirmed v2 session when legacy server revocation fails offline", async () => {
+    mocks.revokeLegacySession.mockRejectedValueOnce(
+      new Error("Offline fixture")
+    );
+    renderSession();
+    await waitFor(() => {
+      expect(mocks.replace).toHaveBeenCalledWith("/");
+    });
     expect(stored.get(laneKey)).toBe("active");
     expect(stored.has(legacyKey)).toBeFalsy();
-    expect(mocks.replace).toHaveBeenCalledWith("/");
+  });
+
+  it("propagates a real SDK logout error instead of pretending to sign out", async () => {
+    mocks.location.searchStr = "?googleV2=1";
+    setV2Lane(deployment, true);
+    const denied = new Error("Auth storage write failed");
+    mocks.signOut.mockRejectedValueOnce(denied);
+    const client = new ConvexReactClient(deployment);
+    const { result } = renderHook(useAuthActions, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <AuthV2Provider client={client}>{children}</AuthV2Provider>
+      ),
+    });
+    await expect(result.current.signOut()).rejects.toBe(denied);
+    expect(stored.get(laneKey)).toBe("active");
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("restores the untouched legacy session on client navigation from the pilot to Terms", () => {
+    mocks.location.searchStr = "?googleV2=1";
+    mocks.auth.isAuthenticated = false;
+    mocks.token = null;
+    const { rerender } = renderSession();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    mocks.location.pathname = "/terms";
+    mocks.location.searchStr = "?source=fixture";
+    rerender(session());
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(
+      "http://localhost/terms?source=fixture"
+    );
+    expect(stored.get(legacyKey)).toBe("legacy-token");
+    expect(stored.has(laneKey)).toBeFalsy();
+    expect(mocks.revokeLegacySession).not.toHaveBeenCalled();
   });
 });

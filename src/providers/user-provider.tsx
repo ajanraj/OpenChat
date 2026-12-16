@@ -132,7 +132,7 @@ export const UserProvider = ({
 
   // A token that turns straight into another account's comes from another tab signing in to it.
   // Convex Auth doesn't hand that token to this tab's connection, which keeps answering as the
-  // previous account until the token refreshes (up to an hour), so the tab reloads as the new one
+  // previous account until the token refreshes, so the tab reloads as the new one
   const previousSessionSubject = useRef(sessionSubject);
   useEffect(() => {
     const previous = previousSessionSubject.current;

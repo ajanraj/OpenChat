@@ -53,7 +53,7 @@ const LoginPage = () => {
           </div>
           {signInError !== null && signInError !== "" ? (
             <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              {signInError}
+              <span role="alert">{signInError}</span>
               <a href="/" className="ml-2 underline">
                 Go back
               </a>

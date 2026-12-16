@@ -283,9 +283,9 @@ export const getRateLimitStatus = query({
 // for security and simplicity. Users who sign in with Google will start with fresh accounts.
 
 /**
- * Deletes the signed-in account. Auth accounts and the user record go right away, so nobody can
- * sign back in to it; everything else is purged in the background (purgeDeletedUserData), whose
- * first batch deletes the sessions so no device can refresh its token. Open checkouts,
+ * Deletes the signed-in account. Both Google auth mappings, v2 sessions and the user record
+ * go right away, so nobody can sign back in to it. The background purge (purgeDeletedUserData)
+ * first deletes legacy sessions so no device can refresh a legacy token. Open checkouts,
  * subscriptions that can still bill and Composio connected accounts are revoked
  * (account_deletion.revokeDeletedUserAccess). Stripe billing records are kept. Calling it again
  * after the user is gone is a no-op.

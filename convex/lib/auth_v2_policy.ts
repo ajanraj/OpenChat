@@ -1,0 +1,13 @@
+// Keep a complete 300-second chat request within its bearer lifetime. The
+// browser requests a fresh token with at least 360 seconds of headroom.
+export const V2_ACCESS_TOKEN_TTL_SECONDS = 600;
+export const V2_ACCESS_TOKEN_LEEWAY_SECONDS = 360;
+export const V2_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+
+export const googleV2AllowedOrigins = (
+  enabled: string | undefined,
+  siteUrl: string | undefined
+): string[] =>
+  enabled === "true" && siteUrl !== undefined && siteUrl.trim() !== ""
+    ? [siteUrl]
+    : [];
