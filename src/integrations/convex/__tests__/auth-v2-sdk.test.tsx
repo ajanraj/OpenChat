@@ -15,12 +15,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { UserProvider, useUser } from "@/providers/user-provider";
 
 import { useAuthToken } from "../auth-hooks";
-import { authLaneKey, setV2Lane } from "../auth-lane";
+import { authLaneKey, setV2Lane, v2StorageNamespace } from "../auth-lane";
 import { AuthV2Provider } from "../auth-v2-provider";
 
 const deployment = "https://openchat-fixture.convex.cloud";
 const callbackPath = "/auth?googleV2=1&convexAuthCode=synthetic-code";
-const namespace = "httpsopenchatfixtureconvexcloudopenchatv2";
+const namespace = v2StorageNamespace(deployment);
 const legacyKey = "__convexAuthJWT_httpsopenchatfixtureconvexcloud";
 const v2JwtKey = `__convexAuthJWT_${namespace}`;
 const v2FlowKey = `__convexAuthProvider_oauth_flow_${namespace}`;

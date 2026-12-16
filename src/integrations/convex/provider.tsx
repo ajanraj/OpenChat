@@ -1,7 +1,7 @@
 import { ConvexAuthProvider } from "@convex-dev/auth-v1/react";
 import { ConvexQueryClient } from "@convex-dev/react-query";
 import { QueryClient } from "@tanstack/react-query";
-import { useRouterState } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { ConvexReactClient } from "convex/react";
@@ -90,14 +90,13 @@ const listenForLaneChanges = () => {
 };
 
 export const ConvexProvider = ({ children }: { children: React.ReactNode }) => {
-  const { pathname, searchStr } = useRouterState({
-    select: (state) => state.location,
-  });
+  const router = useRouter();
   // Pick a lane once per document. A non-credential cookie mirrors the local
   // selection so SSR and normal hydration mount the same SDK. If a browser
   // omits cookies, fall back to its own persisted selection after hydration.
   // oxlint-disable-next-line react/hook-use-state -- Initial SDK choice is immutable until full navigation.
   const [bootLane] = useState(() => {
+    const { pathname, searchStr } = router.state.location;
     const hydration = shouldUseV2Lane({
       persisted: readHydrationLaneCookie(),
       enabled: GOOGLE_V2_ENABLED,

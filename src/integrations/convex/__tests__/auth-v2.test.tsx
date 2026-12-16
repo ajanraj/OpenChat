@@ -17,6 +17,7 @@ import { useAuthActions } from "../auth-hooks";
 import {
   authLaneCookieKey,
   authLaneKey,
+  readV2Lane,
   readV2LaneCookie,
   setV2Lane,
   shouldUseV2Lane,
@@ -27,7 +28,7 @@ import { AuthV2Provider } from "../auth-v2-provider";
 const deployment = "https://openchat-fixture.convex.cloud";
 const laneKey = authLaneKey(deployment);
 const legacyKey = "__convexAuthJWT_httpsopenchatfixtureconvexcloud";
-const v2Key = "__convexAuthJWT_httpsopenchatfixtureconvexcloudopenchatv2";
+const v2Key = `__convexAuthJWT_${v2StorageNamespace(deployment)}`;
 
 const mocks = vi.hoisted(() => ({
   auth: { isAuthenticated: true, isLoading: false },
@@ -37,6 +38,8 @@ const mocks = vi.hoisted(() => ({
   revokeLegacySession: vi.fn<typeof ConvexHttpClient.prototype.action>(),
   replace: vi.fn<(path: string) => void>(),
   location: { pathname: "/auth/", searchStr: "" },
+  blockMarkerWrite: false,
+  blockMarkerRemoval: false,
 }));
 
 vi.mock(import("@convex-dev/auth/react"), async (original) => ({
@@ -103,6 +106,12 @@ describe("selecting the staged auth lane", () => {
       readV2LaneCookie("https://different.convex.cloud", cookie)
     ).toBeFalsy();
     expect(readV2LaneCookie(deployment, `unrelated-${cookie}`)).toBeFalsy();
+    expect(
+      readV2LaneCookie(deployment.replace("-fixture", "fixture"), cookie)
+    ).toBeFalsy();
+    expect(
+      v2StorageNamespace(deployment.replace("-fixture", "fixture"))
+    ).not.toBe(v2StorageNamespace(deployment));
   });
 });
 
@@ -124,9 +133,15 @@ describe("switching after the staged Google callback", () => {
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => {
+        if (key === laneKey && mocks.blockMarkerWrite) {
+          throw new Error("Fixture blocks the local marker write");
+        }
         stored.set(key, value);
       },
       removeItem: (key: string) => {
+        if (key === laneKey && mocks.blockMarkerRemoval) {
+          throw new Error("Fixture blocks the local marker removal");
+        }
         stored.delete(key);
       },
     });
@@ -159,6 +174,8 @@ describe("switching after the staged Google callback", () => {
 
   afterEach(() => {
     cleanup();
+    mocks.blockMarkerWrite = false;
+    mocks.blockMarkerRemoval = false;
     setV2Lane(deployment, false);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -219,6 +236,37 @@ describe("switching after the staged Google callback", () => {
     });
     expect(stored.get(laneKey)).toBe("active");
     expect(stored.has(legacyKey)).toBeFalsy();
+  });
+
+  it("completes a confirmed callback using the cookie when the local lane marker cannot be written", async () => {
+    mocks.blockMarkerWrite = true;
+    renderSession();
+    await waitFor(() => {
+      expect(mocks.replace).toHaveBeenCalledExactlyOnceWith("/");
+    });
+    expect([
+      readV2Lane(deployment),
+      stored.has(laneKey),
+      stored.has(legacyKey),
+    ]).toStrictEqual([true, false, false]);
+  });
+
+  it("returns to the legacy lane when logout cannot remove a stale local marker", async () => {
+    mocks.location.searchStr = "?googleV2=1";
+    setV2Lane(deployment, true);
+    mocks.blockMarkerRemoval = true;
+    const client = new ConvexReactClient(deployment);
+    const { result } = renderHook(useAuthActions, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <AuthV2Provider client={client}>{children}</AuthV2Provider>
+      ),
+    });
+    await result.current.signOut();
+    expect([
+      readV2Lane(deployment),
+      stored.get(laneKey),
+      mocks.replace.mock.calls,
+    ]).toStrictEqual([false, "active", [["/"]]]);
   });
 
   it("propagates a real SDK logout error instead of pretending to sign out", async () => {

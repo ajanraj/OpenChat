@@ -112,13 +112,16 @@ const V2AuthSession = ({
     undefined
   );
   const handoffStarted = useRef(false);
+  const explicitSignOut = useRef(false);
   if (callbackRef.current === undefined) {
     callbackRef.current = getCallbackState(deployment);
   }
 
   const returnToLegacy = useCallback(
     (destination = "/") => {
-      setV2Lane(deployment, false);
+      if (!setV2Lane(deployment, false)) {
+        throw new Error("This browser cannot save the sign-in mode.");
+      }
       window.location.replace(destination);
     },
     [deployment]
@@ -141,8 +144,18 @@ const V2AuthSession = ({
     ) {
       handoffStarted.current = true;
       void (async () => {
+        const previousLane = readV2Lane(deployment);
+        const restorePreviousLane = () => {
+          setV2Lane(deployment, previousLane);
+          toast.error(
+            "Your browser could not switch the session. Go back to keep your original session."
+          );
+        };
+        if (!setV2Lane(deployment, true)) {
+          restorePreviousLane();
+          return;
+        }
         try {
-          setV2Lane(deployment, true);
           await retireLegacySession(deployment);
           window.location.replace(
             isGoogleV2Page(window.location.pathname, window.location.search)
@@ -150,13 +163,22 @@ const V2AuthSession = ({
               : window.location.href
           );
         } catch {
-          toast.error(
-            "Your browser could not switch the session. Go back to keep your original session."
-          );
+          restorePreviousLane();
         }
       })();
-    } else if (!isLoading && token === null && !onPilotPage) {
-      returnToLegacy(window.location.href);
+    } else if (
+      !isLoading &&
+      token === null &&
+      !onPilotPage &&
+      !explicitSignOut.current
+    ) {
+      try {
+        returnToLegacy(window.location.href);
+      } catch {
+        toast.error(
+          "Couldn't return to guest mode. Check your browser storage settings."
+        );
+      }
     } else if (isAuthenticated && token !== null && readV2Lane(deployment)) {
       repairV2LaneCookie(deployment);
     }
@@ -191,8 +213,14 @@ const V2AuthSession = ({
         return { signingIn: false, redirect: result.redirect };
       },
       async signOut() {
-        await signOut();
-        returnToLegacy();
+        explicitSignOut.current = true;
+        try {
+          await signOut();
+          returnToLegacy();
+        } catch (error) {
+          explicitSignOut.current = false;
+          throw error;
+        }
       },
     }),
     [flowError, returnToLegacy, signIn, signOut, token]

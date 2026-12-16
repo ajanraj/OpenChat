@@ -117,6 +117,21 @@ describe("the installed v2 auth component", () => {
     );
   });
 
+  it.each([
+    [" http://localhost:3000/ ", ["http://localhost:3000"]],
+    ["http://127.0.0.1:3000", ["http://127.0.0.1:3000"]],
+    ["http://[::1]:3000", ["http://[::1]:3000"]],
+    [" https://FRONTEND.example.test/ ", ["https://frontend.example.test"]],
+    ["http://frontend.example.test", []],
+    ["http://localhost.example.test", []],
+    ["https://frontend.example.test/subpath", []],
+    ["https://frontend.example.test/?param=x", []],
+    ["ftp://frontend.example.test", []],
+    ["not a URL", []],
+  ])("normalizes and validates v2 redirect origin %s", (siteUrl, expected) => {
+    expect(googleV2AllowedOrigins("true", siteUrl)).toStrictEqual(expected);
+  });
+
   it("keeps a v2 session usable with new sign-ins disabled and revokes it when the account is deleted", async () => {
     const t = convexTest(schema, modules);
     t.registerComponent("auth", authTest.schema, {
