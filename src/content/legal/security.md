@@ -1,4 +1,4 @@
-**Last Updated:** November 5, 2026
+**Last Updated:** December 17, 2026
 
 At OS Chat, we take security seriously. This policy outlines how we protect your data and maintain the security of our AI application.
 
@@ -12,10 +12,10 @@ At OS Chat, we take security seriously. This policy outlines how we protect your
 
 **Access Controls:**
 
-- Authentication via Google OAuth through Convex Auth
+- Authentication via Google OAuth through Convex Auth v2
 - Users can only access their own data
 - Server-side validation for all data access requests
-- Rate limiting: 5 messages/day anonymous, 20 messages/day authenticated
+- Sending messages requires a signed-in account and is subject to rate limits
 - Session management with automatic expiration
 
 ## 2. Infrastructure Security

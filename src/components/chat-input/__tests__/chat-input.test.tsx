@@ -12,6 +12,9 @@ vi.mock("../select-model", () => ({ SelectModel: () => null }));
 vi.mock("../select-reasoning-effort", () => ({ SelectReasoningEffort: () => null }));
 
 type InputState = {
+	isUserAuthenticated?: boolean;
+	requiresText?: boolean;
+	files?: File[];
 	status?: ChatStatus;
 	isStartingChat?: boolean;
 	isSettingsLoading?: boolean;
@@ -25,17 +28,20 @@ function renderInput(initial: InputState) {
 	);
 	const input = ({
 		status = "ready",
+		isUserAuthenticated = true,
+		requiresText = false,
+		files = [],
 		isStartingChat = false,
 		isSettingsLoading = false,
 		initialValue = "hello",
 	}: InputState) => (
 		<ChatInput
-			files={[]}
+			files={files}
 			initialValue={initialValue}
 			isReasoningModel={false}
 			isSettingsLoading={isSettingsLoading}
 			isStartingChat={isStartingChat}
-			isUserAuthenticated={false}
+			isUserAuthenticated={isUserAuthenticated}
 			onFileRemoveAction={vi.fn()}
 			onFileUploadAction={vi.fn()}
 			onSelectModelAction={vi.fn()}
@@ -44,16 +50,37 @@ function renderInput(initial: InputState) {
 			onSendAction={onSendAction}
 			onSuggestionAction={vi.fn()}
 			reasoningEffort="none"
+			requiresText={requiresText}
 			selectedModel="gpt-5.4-nano"
 			status={status}
 			stop={stop}
 		/>
 	);
 	const { rerender } = render(input(initial), { wrapper: TooltipProvider });
-	const button = screen.getByRole<HTMLButtonElement>("button", { name: "Send message" });
+	const name = initial.isUserAuthenticated === false ? "Sign in to send" : "Send message";
+	const button = screen.getByRole<HTMLButtonElement>("button", {
+		name: initial.status === "streaming" || initial.status === "submitted" ? "Stop" : name,
+	});
 	const textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
 	return { button, textarea, stop, onSendAction, update: (next: InputState) => rerender(input(next)) };
 }
+
+describe("Signed-out chat input", () => {
+	it("announces the session check, then offers sign-in without requiring a draft", () => {
+		const { button, textarea, onSendAction, update } = renderInput({
+			isUserAuthenticated: false,
+			isSettingsLoading: true,
+			initialValue: "",
+		});
+		expect(button.disabled).toBe(true);
+		expect(textarea.placeholder).toBe("Checking your session…");
+		update({ isUserAuthenticated: false, initialValue: "" });
+		expect(button.disabled).toBe(false);
+		expect(textarea.placeholder).toBe("Sign in to send a message");
+		fireEvent.click(button);
+		expect(onSendAction).toHaveBeenCalledExactlyOnceWith("", { enableSearch: false });
+	});
+});
 
 describe("ChatInput while a new chat starts", () => {
 	it("holds the typed message until the chat's request exists, while typing stays open", () => {
@@ -64,7 +91,7 @@ describe("ChatInput while a new chat starts", () => {
 		expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(false);
 		expect(onSendAction).not.toHaveBeenCalled();
 		expect(button.disabled).toBe(true);
-		// The spinner shows the guest session and chat are on their way, and screen readers hear it
+		// The spinner shows the chat and first response are on their way, and screen readers hear it
 		expect(button.getAttribute("aria-busy")).toBe("true");
 		expect(screen.getByRole("status").textContent).toBe("Starting your chat…");
 		fireEvent.click(button);
@@ -88,7 +115,68 @@ describe("ChatInput while a new chat starts", () => {
 	});
 });
 
+describe("ChatInput with attachments", () => {
+	const files = [new File(["fixture"], "notes.txt")];
+
+	it("requires text alongside uploads when starting a new chat", () => {
+		const { button, textarea, onSendAction, update } = renderInput({
+			initialValue: "  ",
+			requiresText: true,
+		});
+		const liveStatus = screen.getByRole("status");
+		expect(liveStatus.textContent).toBe("");
+
+		update({ files, initialValue: "  ", requiresText: true });
+		expect(screen.getByRole("status")).toBe(liveStatus);
+		expect(liveStatus.textContent).toBe("Add a message to start this chat");
+		expect(button.disabled).toBe(true);
+		fireEvent.click(button);
+		fireEvent.keyDown(textarea, { key: "Enter" });
+
+		fireEvent.change(textarea, { target: { value: "Please summarize the file" } });
+		expect(liveStatus.textContent).toBe("");
+		expect(button.disabled).toBe(false);
+		expect(onSendAction).not.toHaveBeenCalled();
+	});
+
+	it.each(["click", "Enter"] as const)("sends attachment-only messages by %s in an existing chat", (trigger) => {
+		const { button, textarea, onSendAction } = renderInput({ files, initialValue: "" });
+		expect(button.disabled).toBe(false);
+		if (trigger === "click") fireEvent.click(button);
+		else fireEvent.keyDown(textarea, { key: "Enter" });
+		expect(onSendAction).toHaveBeenCalledExactlyOnceWith("", { enableSearch: false });
+	});
+});
+
 describe("ChatInput while saved settings load", () => {
+	it("announces loading before the text requirement", () => {
+		const files = [new File(["fixture"], "notes.txt")];
+		const { textarea, update } = renderInput({
+			isSettingsLoading: true,
+			initialValue: "",
+			requiresText: true,
+			files,
+		});
+		fireEvent.keyDown(textarea, { key: "Enter" });
+		expect(screen.getByRole("status").textContent).toBe("Loading your settings…");
+		update({ initialValue: "", requiresText: true, files });
+		expect(screen.getByRole("status").textContent).toBe("Add a message to start this chat");
+	});
+
+	it("retains the chat-start spinner when settings are loading too", () => {
+		const { button } = renderInput({
+			isStartingChat: true,
+			isSettingsLoading: true,
+			initialValue: "",
+			requiresText: true,
+			files: [new File(["fixture"], "notes.txt")],
+		});
+		expect(button.disabled).toBe(true);
+		expect(button.getAttribute("aria-busy")).toBe("true");
+		expect(button.querySelector(".animate-spin")).not.toBeNull();
+		expect(screen.getByRole("status").textContent).toBe("Starting your chat…");
+	});
+
 	it("keeps typing open and holds the message until the settings arrive", () => {
 		const { button, textarea, onSendAction, update } = renderInput({ isSettingsLoading: true });
 
@@ -136,8 +224,9 @@ describe("ChatInput after a send", () => {
 	});
 
 	it("gives the message back when it didn't go out", async () => {
-		const { textarea, onSendAction } = renderInput({});
-		// e.g. the guest session couldn't start
+		const { textarea, button, onSendAction } = renderInput({ isUserAuthenticated: false });
+		expect(button.getAttribute("aria-label")).toBe("Sign in to send");
+		// The signed-out submit opens the dialog rather than sending.
 		onSendAction.mockResolvedValue(false);
 
 		fireEvent.keyDown(textarea, { key: "Enter" });

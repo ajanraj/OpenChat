@@ -5,6 +5,7 @@ export const User = v.object({
   image: v.optional(v.string()),
   email: v.optional(v.string()),
   emailVerificationTime: v.optional(v.number()),
+  // Historical guest marker: retained to preserve data and prevent guest adoption.
   isAnonymous: v.optional(v.boolean()),
   preferredModel: v.optional(v.string()),
   preferredName: v.optional(v.string()),

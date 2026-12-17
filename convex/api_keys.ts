@@ -1,9 +1,9 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 
 import { ERROR_CODES } from "../src/lib/error-codes";
 import { mutation, query } from "./_generated/server";
 import { assertServerSecret } from "./lib/auth_helper";
+import { getAuthUserId } from "./lib/auth_identity";
 
 const { API_KEY_SECRET } = process.env;
 if (API_KEY_SECRET === undefined || API_KEY_SECRET === "") {

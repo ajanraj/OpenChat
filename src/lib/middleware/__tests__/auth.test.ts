@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const requestWithBearer = () =>
+  new Request("https://app.example.test/api/chat", {
+    headers: { Authorization: "Bearer synthetic-session" },
+  });
+
 describe("auth middleware", () => {
   const originalEnv = { ...process.env };
 
@@ -12,6 +17,7 @@ describe("auth middleware", () => {
   afterEach(() => {
     process.env = originalEnv;
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   describe("json helper", () => {
@@ -144,6 +150,90 @@ describe("auth middleware", () => {
       expect(module.notFound).toBeDefined();
       expect(module.badRequest).toBeDefined();
       expect(module.authMiddleware).toBeDefined();
+    });
+  });
+
+  describe("protected request authentication", () => {
+    it("rejects a signed-out request without calling Convex", async () => {
+      const transport = vi.fn<typeof fetch>();
+      vi.stubGlobal("fetch", transport);
+      const { authenticateServerRequest } = await import("../auth");
+      const response = await authenticateServerRequest(
+        new Request("https://app.example.test/api/chat")
+      );
+      expect(response).toMatchObject({ status: 401 });
+      expect(transport).not.toHaveBeenCalled();
+    });
+
+    it.each([null, { _id: "retained-guest", isAnonymous: true }])(
+      "rejects an absent or retained guest account (%o)",
+      async (value) => {
+        vi.stubGlobal(
+          "fetch",
+          vi
+            .fn<typeof fetch>()
+            .mockResolvedValue(Response.json({ status: "success", value }))
+        );
+        const { authenticateServerRequest } = await import("../auth");
+        await expect(
+          authenticateServerRequest(requestWithBearer())
+        ).resolves.toMatchObject({ status: 401 });
+      }
+    );
+
+    it.each([401, 403])(
+      "reports a rejected old bearer as 401 (Convex %d)",
+      async (status) => {
+        vi.stubGlobal(
+          "fetch",
+          vi
+            .fn<typeof fetch>()
+            .mockResolvedValue(new Response(null, { status }))
+        );
+        const { authenticateServerRequest } = await import("../auth");
+        await expect(
+          authenticateServerRequest(requestWithBearer())
+        ).resolves.toMatchObject({ status: 401 });
+      }
+    );
+
+    it("passes a verified registered profile, without trusting the bearer itself", async () => {
+      const user = { _id: "registered", name: "Fixture account" };
+      const transport = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ status: "success", value: user }));
+      vi.stubGlobal("fetch", transport);
+      const { authenticateServerRequest } = await import("../auth");
+      await expect(
+        authenticateServerRequest(requestWithBearer())
+      ).resolves.toMatchObject({ token: "synthetic-session", user });
+      const [[url, options]] = transport.mock.calls;
+      expect({
+        url,
+        authorization: new Headers(options?.headers).get("authorization"),
+        body: options?.body,
+      }).toStrictEqual({
+        url: "https://test.convex.cloud/api/query",
+        authorization: "Bearer synthetic-session",
+        body: JSON.stringify({
+          path: "users:getCurrentUser",
+          format: "convex_encoded_json",
+          args: [{}],
+        }),
+      });
+    });
+
+    it("fails closed without reporting a Convex outage as sign-out", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(new Response(null, { status: 503 }))
+      );
+      const { authenticateServerRequest } = await import("../auth");
+      await expect(
+        authenticateServerRequest(requestWithBearer())
+      ).resolves.toMatchObject({ status: 503 });
     });
   });
 });

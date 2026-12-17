@@ -1,4 +1,3 @@
-import type { getAuthUserId } from "@convex-dev/auth/server";
 import { R2 } from "@convex-dev/r2";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -17,15 +16,14 @@ import {
   recheckAttachment,
   saveFileAttachment,
 } from "../files";
+import type { getAuthUserId } from "../lib/auth_identity";
 import { rateLimiter } from "../rateLimiter";
 
 const mocks = vi.hoisted(() => ({
   getAuthUserId: vi.fn<typeof getAuthUserId>(),
 }));
 
-// Keep the real authTables, which the schema needs
-vi.mock(import("@convex-dev/auth/server"), async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock(import("../lib/auth_identity"), () => ({
   getAuthUserId: mocks.getAuthUserId,
 }));
 

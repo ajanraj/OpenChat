@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { R2 } from "@convex-dev/r2";
 import { ConvexError, getDocumentSize, v } from "convex/values";
 
@@ -9,6 +8,7 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 // Import helper functions
 import { ensureChatAccess, ensureMessageAccess } from "./lib/auth_helper";
+import { getAuthUserId } from "./lib/auth_identity";
 import {
   deleteChatCompletely,
   scheduleDeletedUploadCheck,

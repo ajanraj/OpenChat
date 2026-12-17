@@ -29,8 +29,7 @@ interface ProfileContextType {
   activeProfile: Profile | undefined;
   /**
    * The profile whose chats the chat lists show: the active profile, or the user's stored active
-   * profile id until profiles load (anonymous users never load them). Null while an anonymous user
-   * has no profile, or for a signed-out visitor (so no chats yet); undefined while unknown.
+   * profile id until profiles load. Null for a signed-out visitor; undefined while unknown.
    */
   chatListProfileId: Id<"profiles"> | null | undefined;
   setActiveProfile: (
@@ -144,7 +143,10 @@ export const ProfileProvider = ({
   ) {
     setOptimisticActiveProfileId(undefined);
   }
-  const activeProfileId = optimisticActiveProfileId ?? user?.activeProfileId;
+  const activeProfileId =
+    user && user.isAnonymous !== true
+      ? (optimisticActiveProfileId ?? user.activeProfileId)
+      : undefined;
 
   const activeProfile = useMemo(() => {
     if (!activeProfileId || profiles.length === 0) {
@@ -155,11 +157,11 @@ export const ProfileProvider = ({
       profiles.find((p) => p.isDefault)
     );
   }, [activeProfileId, profiles]);
-  // The stored id lets chats load alongside the profiles (anonymous users never load profiles; their
-  // first chat creates a default profile and makes it active)
+  // A signed-out visitor never loads a chat list, even if a previous profile was cached.
   const hasNoProfile = user ? user.isAnonymous === true : !isUserLoading;
-  const chatListProfileId =
-    activeProfile?._id ?? activeProfileId ?? (hasNoProfile ? null : undefined);
+  const chatListProfileId = hasNoProfile
+    ? null
+    : (activeProfile?._id ?? activeProfileId);
 
   // Apply theme config when active profile changes
   const prevProfileIdRef = useRef<Id<"profiles"> | null>(null);

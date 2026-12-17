@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -18,6 +17,7 @@ import {
   ensureChatAccess,
   tryEnsureChatAccess,
 } from "./lib/auth_helper";
+import { getAuthUserId } from "./lib/auth_identity";
 import { deleteChatCompletely, purgeChatsBatch } from "./lib/cleanup_helper";
 import { sanitizeMessageParts } from "./lib/sanitization_helper";
 import { forEachInOrder } from "./lib/sequence";

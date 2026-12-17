@@ -2,6 +2,7 @@ import { HOUR } from "@convex-dev/rate-limiter";
 
 // Rate limit values - Single source of truth
 export const RATE_LIMITS = {
+  // Historical guest receipt capacity, not a current allowance.
   ANONYMOUS_DAILY: 5,
   AUTHENTICATED_DAILY: 20,
   STANDARD_MONTHLY: 1500,

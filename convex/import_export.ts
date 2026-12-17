@@ -1,9 +1,9 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 
 import { ERROR_CODES } from "../src/lib/error-codes";
 import type { Id } from "./_generated/dataModel";
 import { mutation } from "./_generated/server";
+import { getAuthUserId } from "./lib/auth_identity";
 import { forEachInOrder } from "./lib/sequence";
 import { resolveChatProfileId } from "./profiles";
 

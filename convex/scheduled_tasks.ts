@@ -511,7 +511,18 @@ export const startScheduledRun = internalMutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get("scheduled_tasks", args.taskId);
     if (task?.status === "active" || task?.status === "running") {
-      await claimRun(ctx, task, false);
+      const owner = await ctx.db.get("users", task.userId);
+      if (owner?.isAnonymous === true) {
+        // Retain the task and its history, but stop its old schedule without
+        // creating an execution, charging credits, or calling a provider.
+        await ctx.db.patch("scheduled_tasks", task._id, {
+          status: "paused",
+          nextExecution: undefined,
+          scheduledFunctionId: undefined,
+        });
+      } else if (owner !== null) {
+        await claimRun(ctx, task, false);
+      }
     }
     return null;
   },

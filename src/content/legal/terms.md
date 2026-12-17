@@ -1,4 +1,4 @@
-**Last Updated:** November 5, 2026
+**Last Updated:** December 17, 2026
 
 ## 1. Introduction
 
@@ -12,7 +12,7 @@ You must be at least 13 years old to use OS Chat. If you're between 13-18, you n
 
 ## 3. Your Account
 
-- You can use OS Chat anonymously or create an account through Google OAuth
+- You can browse public pages without an account. To send messages or access private chats, sign in with Google.
 - Keep your account secure and notify us of any unauthorized access
 - You're responsible for all activity under your account
 - Provide accurate information and keep it updated
@@ -39,7 +39,6 @@ You must be at least 13 years old to use OS Chat. If you're between 13-18, you n
 
 To ensure fair access for everyone:
 
-- **Anonymous users:** 5 messages per day
 - **Registered users:** 20 messages per day
 - **Premium users:** 1,500 messages per 30 days, plus 100 messages per 30 days on models that use premium credits
 - Messages sent with your own API key don't count toward these limits

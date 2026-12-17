@@ -87,19 +87,12 @@ export const applySubscriptionSnapshot = internalMutation({
 /**
  * Helper function to reset all rate limits for a user
  */
-const resetUserRateLimits = async (
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  isAnonymous: boolean
-) => {
-  // Reset daily limits (for non-premium tracking)
-  const dailyLimitName = isAnonymous ? "anonymousDaily" : "authenticatedDaily";
-
+const resetUserRateLimits = async (ctx: MutationCtx, userId: Id<"users">) => {
   // Run all rate limiter operations concurrently. Any failure must throw so the whole mutation
   // (including the invoice's reset marker) rolls back and Stripe redelivers the webhook.
   await Promise.all([
-    rateLimiter.reset(ctx, dailyLimitName, { key: userId }),
-    rateLimiter.limit(ctx, dailyLimitName, { key: userId, count: 0 }),
+    rateLimiter.reset(ctx, "authenticatedDaily", { key: userId }),
+    rateLimiter.limit(ctx, "authenticatedDaily", { key: userId, count: 0 }),
     rateLimiter.reset(ctx, "standardMonthly", { key: userId }),
     rateLimiter.limit(ctx, "standardMonthly", { key: userId, count: 0 }),
     rateLimiter.reset(ctx, "premiumMonthly", { key: userId }),
@@ -122,7 +115,7 @@ export const onInvoicePaid = internalMutation({
     const user = normalizedUserId
       ? await ctx.db.get("users", normalizedUserId)
       : null;
-    if (!user) {
+    if (user === null || user.isAnonymous === true) {
       return null;
     }
     const alreadyReset = await ctx.db
@@ -138,7 +131,7 @@ export const onInvoicePaid = internalMutation({
       stripeInvoiceId,
       userId: user._id,
     });
-    await resetUserRateLimits(ctx, user._id, user.isAnonymous ?? false);
+    await resetUserRateLimits(ctx, user._id);
     return null;
   },
 });

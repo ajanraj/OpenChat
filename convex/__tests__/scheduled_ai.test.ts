@@ -181,6 +181,24 @@ describe("scheduled_ai", () => {
   });
 
   describe("executeTask action", () => {
+    it("pauses an already claimed guest run without credits, chat creation, or model calls", async () => {
+      const ctx = createCtx();
+      ctx.runQuery.mockResolvedValueOnce({ _id: USER_ID, isAnonymous: true });
+      await run(ctx);
+      expect(calls(ctx)).toStrictEqual([
+        [
+          "scheduled_tasks:finishTaskExecution",
+          expect.objectContaining({
+            taskId: TASK_ID,
+            executionId: EXECUTION_ID,
+            outcome: "paused",
+            errorMessage: "Scheduled runs require a registered account.",
+          }),
+        ],
+      ]);
+      expect(generate).not.toHaveBeenCalled();
+    });
+
     it("runs the claimed task without claiming it again and finishes that claim", async () => {
       const ctx = createCtx();
 

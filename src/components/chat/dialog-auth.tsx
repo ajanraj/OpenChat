@@ -1,5 +1,3 @@
-import { useAuthActions } from "@convex-dev/auth/react";
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -9,64 +7,37 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { useGoogleSignIn } from "@/integrations/convex/auth-hooks";
 
 type DialogAuthProps = {
 	open: boolean;
 	setOpenAction: (open: boolean) => void;
 };
 
-const getSignInErrorMessage = (err: unknown): string => {
-	if (err instanceof Error) {
-		return err.message || "An unexpected error occurred. Please try again.";
-	}
-	return "An unexpected error occurred. Please try again.";
-};
-
 export function DialogAuth({ open, setOpenAction }: DialogAuthProps) {
-	const [isLoading, setIsLoading] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-
-	const { signIn } = useAuthActions();
-
-	const handleSignInWithGoogle = async () => {
-		setIsLoading(true);
-		setError(null);
-		await signIn("google")
-			.then(() => {
-				setOpenAction(false);
-			})
-			.catch((err: unknown) => {
-				setError(getSignInErrorMessage(err));
-			})
-			.finally(() => {
-				setIsLoading(false);
-			});
-	};
+	const { start, isConnecting, error } = useGoogleSignIn();
 
 	return (
 		<Dialog onOpenChange={setOpenAction} open={open}>
 			<DialogContent className="sm:max-w-md">
-				<DialogDescription className="sr-only">
-					Authenticate with your account to access the chat application.
-				</DialogDescription>
 				<DialogHeader>
-					<DialogTitle className="text-xl">
-						You&apos;ve reached the limit for today
-					</DialogTitle>
+					<DialogTitle className="text-xl">Sign in to send messages</DialogTitle>
 					<DialogDescription className="pt-2 text-base">
-						Sign in below to increase your message limits.
+						Use your Google account to chat. Your draft won&apos;t be saved or sent when you sign in.
 					</DialogDescription>
 				</DialogHeader>
 				{error ? (
-					<div className="rounded-md bg-destructive/10 p-3 text-destructive text-sm">
+					<div role="alert" className="rounded-md bg-destructive/10 p-3 text-destructive text-sm">
 						{error}
 					</div>
 				) : null}
+				<output className="sr-only">{isConnecting ? "Connecting to Google…" : ""}</output>
 				<DialogFooter className="mt-6 sm:justify-center">
 					<Button
 						className="w-full text-base"
-						disabled={isLoading}
-						onClick={handleSignInWithGoogle}
+						aria-busy={isConnecting}
+						disabled={isConnecting}
+						onClick={() => void start()}
 						size="lg"
 						variant="secondary"
 					>
@@ -77,7 +48,7 @@ export function DialogAuth({ open, setOpenAction }: DialogAuthProps) {
 							src="https://www.google.com/favicon.ico"
 							width={20}
 						/>
-						<span>{isLoading ? "Connecting..." : "Continue with Google"}</span>
+						<span>{isConnecting ? "Connecting…" : "Continue with Google"}</span>
 					</Button>
 				</DialogFooter>
 			</DialogContent>

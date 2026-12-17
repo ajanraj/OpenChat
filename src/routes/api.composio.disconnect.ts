@@ -21,17 +21,7 @@ export const Route = createFileRoute("/api/composio/disconnect")({
     handlers: {
       POST: async ({ context, request }) => {
         try {
-          const { client } = context;
-          const user = await client.query(api.users.getCurrentUser, {});
-          if (!user) {
-            return notFound("User not found");
-          }
-          if (user.isAnonymous === true) {
-            return json(
-              { error: "Sign in with Google to use connectors" },
-              { status: 403 }
-            );
-          }
+          const { client, user } = context;
 
           let body: unknown;
           try {

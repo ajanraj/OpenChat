@@ -357,18 +357,16 @@ const resolveModel = (
 };
 
 /**
- * Loads what the request needs from Convex: the user, their API keys, premium status and
+ * Loads what the request needs from Convex for the verified caller: API keys, premium status and
  * connectors, and the chat's profile.
  */
 const loadChatContext = async (
   client: ConvexHttpClient,
+  user: Doc<"users">,
   selectedModel: ChatModel,
   chatId: Id<"chats">,
   profileId: Id<"profiles"> | undefined
 ) => {
-  // Get current user first (needed for multiple operations below)
-  const user = await client.query(api.users.getCurrentUser, {});
-
   // --- Optimized Parallel Database Queries ---
   // Run independent queries in parallel to reduce latency
   const [userKeys, isUserPremiumForPremiumModels, userConnectors, chatDoc] =
@@ -382,17 +380,14 @@ const loadChatContext = async (
         ? client.query(api.users.userHasPremium, {}).catch(() => false)
         : Promise.resolve(false),
       // Get user connectors from database (authoritative source)
-      user
-        ? client.query(api.connectors.listUserConnectors, {}).catch(() => [])
-        : Promise.resolve([]),
+      client.query(api.connectors.listUserConnectors, {}).catch(() => []),
       // Fetch the chat document (authoritative source for profileId)
       client.query(api.chats.getChat, { chatId }).catch(() => null),
     ]);
 
   // Resolve profile from chat's bound profileId (authoritative),
   // falling back to client-provided / active profile for new chats
-  const chatProfileId =
-    chatDoc?.profileId ?? profileId ?? user?.activeProfileId;
+  const chatProfileId = chatDoc?.profileId ?? profileId ?? user.activeProfileId;
   const chatProfile = chatProfileId
     ? await client
         .query(api.profiles.getProfile, { profileId: chatProfileId })
@@ -400,7 +395,6 @@ const loadChatContext = async (
     : null;
 
   return {
-    user,
     userKeys,
     isUserPremiumForPremiumModels,
     // Calculate connector status from database (server is authoritative)
@@ -539,19 +533,15 @@ const chargeCredit = async (
  */
 const admitTurn = async ({
   turn,
-  user,
   credits,
   useUserKey,
   hasUserApiKey,
-  isImageGenerationModel,
   isUserPremiumForPremiumModels,
 }: {
   turn: Turn;
-  user: Doc<"users"> | null;
   credits: MessageCreditTracker;
   useUserKey: boolean;
   hasUserApiKey: boolean;
-  isImageGenerationModel: boolean;
   isUserPremiumForPremiumModels: boolean;
 }): Promise<Response | null> => {
   const { selectedModel } = turn;
@@ -559,11 +549,6 @@ const admitTurn = async ({
   // Reject early if model requires user key only but no user API key provided
   if (selectedModel.apiKeyUsage?.userKeyOnly && !hasUserApiKey) {
     return createErrorResponse(new Error("user_key_required"));
-  }
-
-  // Guests cannot generate images (the UI hides these models from them)
-  if (isImageGenerationModel && (!user || user.isAnonymous === true)) {
-    return createErrorResponse(new ConvexError(ERROR_CODES.UNAUTHORIZED));
   }
 
   // --- Premium Model Access Check ---
@@ -989,15 +974,20 @@ export const Route = createFileRoute("/api/chat")({
           }
           const { selectedModel, reasoningEffort } = resolvedModel.value;
 
-          const { token, client } = context;
+          const { token, client, user } = context;
 
           const {
-            user,
             userKeys,
             isUserPremiumForPremiumModels,
             connectorsStatus,
             chatProfile,
-          } = await loadChatContext(client, selectedModel, chatId, profileId);
+          } = await loadChatContext(
+            client,
+            user,
+            selectedModel,
+            chatId,
+            profileId
+          );
 
           // --- API Key and Model Configuration ---
           const { apiKeyUsage } = selectedModel;
@@ -1032,11 +1022,9 @@ export const Route = createFileRoute("/api/chat")({
               enableSearch,
               reasoningEffort,
             },
-            user,
             credits,
             useUserKey,
             hasUserApiKey,
-            isImageGenerationModel,
             isUserPremiumForPremiumModels,
           });
           if (refusal) {
@@ -1084,7 +1072,7 @@ export const Route = createFileRoute("/api/chat")({
             editMessageId,
           });
 
-          const userTag = user ? `user_${user._id}` : undefined;
+          const userTag = `user_${user._id}`;
           const makeOptions = (useUser: boolean) =>
             buildProviderOptions(
               selectedModel,
@@ -1175,7 +1163,6 @@ export const Route = createFileRoute("/api/chat")({
 
                 if (
                   supportsToolCalling(selectedModel) &&
-                  user &&
                   connectorsStatus.enabled.length > 0
                 ) {
                   toolset.create_agent = createAgentTool({

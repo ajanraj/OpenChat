@@ -1,5 +1,5 @@
-**Last Updated:** November 5, 2026\
-**Effective Date:** November 5, 2026
+**Last Updated:** December 17, 2026\
+**Effective Date:** When this revised policy is published with the Google-only sign-in release.
 
 At OS Chat, we're committed to protecting your privacy. This policy explains how we collect, use, and protect your information when you use our AI application.
 
@@ -9,7 +9,7 @@ At OS Chat, we're committed to protecting your privacy. This policy explains how
 
 **When you create an account:**
 
-- Name, email address, and profile image (via Google OAuth)
+- Name and verified email address from Google, when available, and any profile image already saved on your account
 - Optional profile information like occupation and preferences
 - Your AI model preferences and settings
 
@@ -29,7 +29,7 @@ At OS Chat, we're committed to protecting your privacy. This policy explains how
 
 - **Provide AI services:** Process your messages through AI models
 - **Account management:** Create and manage your account and preferences
-- **Rate limiting:** Enforce usage limits (5/day anonymous, 20/day registered)
+- **Rate limiting:** Enforce usage limits for signed-in accounts
 - **Customer support:** Respond to your questions and provide help
 - **Service improvement:** Analyze usage patterns to improve our service
 - **Legal compliance:** Comply with applicable laws and regulations

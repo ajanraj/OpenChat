@@ -7,12 +7,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 
-import { useEnsureSession } from "@/hooks/use-ensure-session";
+import { setChatTransportSession } from "@/lib/chat-transport";
 import {
   getNextRateLimitReset,
   measureServerClockOffset,
@@ -38,18 +39,14 @@ export type Connector = Doc<"connectors">;
 
 interface UserContextType {
   /**
-   * Null for a signed-out visitor, who has no account yet, from the moment a session ends. Not
+   * Null for a signed-out visitor from the moment a session ends. Not
    * settled while isLoading: a confirmed session's user may still be on its way.
    */
   user: UserProfile | null;
+  /** Opaque account/session scope; the transport bearer is never in this context. */
+  chatScope: string | null;
   /** True while the session or the user's data is still loading. */
   isLoading: boolean;
-  /**
-   * Resolves once Convex is authenticated, signing a visitor in as a guest first. Call it before
-   * the first write a signed-out visitor makes (sending a message); rejects if no session starts.
-   */
-  ensureSession: () => Promise<void>;
-  signInGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   updateUser: (updates: Partial<UserProfile>) => Promise<void>;
   // User capabilities and settings
@@ -72,8 +69,8 @@ const UserContext = createContext<UserContextType | undefined>(undefined);
 // setTimeout fires immediately for delays above 2^31 - 1 ms (~24.8 days)
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-/** The account a Convex Auth token was issued to: its subject is `userId|sessionId`. */
-const getTokenUserId = (token: string | null): string | null => {
+/** Cache key only: Convex checks that the connection's verified subject matches. */
+const getTokenSubject = (token: string | null): string | null => {
   const payload = token?.split(".")[1];
   if (payload === undefined || payload === "") {
     return null;
@@ -86,7 +83,7 @@ const getTokenUserId = (token: string | null): string | null => {
       claims !== null &&
       "sub" in claims &&
       typeof claims.sub === "string"
-      ? (claims.sub.split("|")[0] ?? null)
+      ? claims.sub
       : null;
   } catch {
     return null;
@@ -96,50 +93,81 @@ const getTokenUserId = (token: string | null): string | null => {
 /** Whether any of the loading flags is set. */
 const anyLoading = (flags: boolean[]): boolean => flags.includes(true);
 
+const useChatTransportScope = (
+  user: UserProfile | null,
+  sessionSubject: string | null,
+  authToken: string | null
+): string | null => {
+  const scope =
+    user === null || sessionSubject === null
+      ? null
+      : `${user._id}:${sessionSubject}`;
+
+  // Commit before children can run passive effects (e.g. a ?q= send), and
+  // keep this binding through chat-to-settings navigation.
+  useLayoutEffect(() => {
+    setChatTransportSession(
+      authToken === null || scope === null ? null : { scope, token: authToken }
+    );
+    return () => {
+      setChatTransportSession(null);
+    };
+  }, [authToken, scope]);
+
+  return scope;
+};
+
 export const UserProvider = ({
   children,
 }: {
   children: React.ReactNode;
   initialUser?: null;
 }) => {
-  const { signIn, signOut } = useAuthActions();
+  const { signOut } = useAuthActions();
   const { isLoading: isAuthLoading, isAuthenticated } = useConvexAuth();
-  const sessionUserId = getTokenUserId(useAuthToken());
-  const ensureSession = useEnsureSession();
+  const authToken = useAuthToken();
+  const sessionSubject = getTokenSubject(authToken);
 
-  const { data: cachedUser = null, isLoading: isUserLoading } =
+  const { data: cachedSession = null, isLoading: isUserLoading } =
     useTanStackQuery({
-      ...convexQuery(api.users.getCurrentUser, {}),
-      // Extended cache for user data to prevent auth flickering: 30 minutes, so user data
-      // persists longer
-      gcTime: 30 * 60 * 1000,
+      ...convexQuery(
+        api.users.getCurrentSessionUser,
+        !isAuthenticated || sessionSubject === null
+          ? "skip"
+          : { sessionSubject }
+      ),
+      // Never retain another session’s private profile after sign-out.
+      gcTime: 0,
     });
   // A user exists only while its session does, and only as that session's account. The cached
   // answer lags the session, indefinitely on a stalled connection: once Convex reports no session
   // (sign-out here or in another tab, or a rejected token) it is dropped at once, and a new session
   // never sees the previous account's while its own is on the way
   const user =
-    (isAuthLoading || isAuthenticated) && cachedUser?._id === sessionUserId
-      ? cachedUser
+    isAuthenticated &&
+    sessionSubject !== null &&
+    cachedSession?.sessionSubject === sessionSubject &&
+    cachedSession.user.isAnonymous !== true
+      ? cachedSession.user
       : null;
-  // Signed in with an account of their own, not as a guest
-  const isRegisteredUser = user !== null && user.isAnonymous !== true;
+
+  const chatScope = useChatTransportScope(user, sessionSubject, authToken);
 
   // A token that turns straight into another account's comes from another tab signing in to it.
   // Convex Auth doesn't hand that token to this tab's connection, which keeps answering as the
-  // previous account until the token refreshes (up to an hour), so the tab reloads as the new one
-  const previousSessionUserId = useRef(sessionUserId);
+  // previous account until the token refreshes, so the tab reloads as the new one
+  const previousSessionSubject = useRef(sessionSubject);
   useEffect(() => {
-    const previous = previousSessionUserId.current;
-    previousSessionUserId.current = sessionUserId;
+    const previous = previousSessionSubject.current;
+    previousSessionSubject.current = sessionSubject;
     if (
       previous !== null &&
-      sessionUserId !== null &&
-      previous !== sessionUserId
+      sessionSubject !== null &&
+      previous !== sessionSubject
     ) {
       window.location.reload();
     }
-  }, [sessionUserId]);
+  }, [sessionSubject]);
 
   // The account's capabilities and settings. Without a user their queries take "skip" args, a key of
   // their own: a disabled query would still return the previous account's cached answer (e.g. an
@@ -147,8 +175,8 @@ export const UserProvider = ({
   // Their answers are dropped as soon as their account is (gcTime 0), so a later session's queries
   // start empty and wait for its own answers instead of showing the previous account's
   const { data: hasPremium, isLoading: isPremiumLoading } = useTanStackQuery({
-    ...convexQuery(api.users.userHasPremium, isRegisteredUser ? {} : "skip"),
-    enabled: isRegisteredUser,
+    ...convexQuery(api.users.userHasPremium, user === null ? "skip" : {}),
+    enabled: user !== null,
     gcTime: 0,
   });
 
@@ -213,8 +241,8 @@ export const UserProvider = ({
   }, [nextRateLimitReset, serverClockOffset]);
 
   const { data: apiKeysQuery, isLoading: isApiKeysLoading } = useTanStackQuery({
-    ...convexQuery(api.api_keys.getApiKeys, isRegisteredUser ? {} : "skip"),
-    enabled: isRegisteredUser,
+    ...convexQuery(api.api_keys.getApiKeys, user === null ? "skip" : {}),
+    enabled: user !== null,
     gcTime: 0,
   });
 
@@ -222,18 +250,12 @@ export const UserProvider = ({
     useTanStackQuery({
       ...convexQuery(
         api.connectors.listUserConnectors,
-        isRegisteredUser ? {} : "skip"
+        user === null ? "skip" : {}
       ),
-      enabled: isRegisteredUser,
+      enabled: user !== null,
       gcTime: 0,
     });
   const updateUserProfile = useMutation(api.users.updateUserProfile);
-
-  // Users (guest or Google) are created by the createOrUpdateUser callback in convex/auth.ts
-
-  const signInGoogle = useCallback(async () => {
-    await signIn("google");
-  }, [signIn]);
 
   const updateUser = useCallback(
     async (updates: Partial<UserProfile>) => {
@@ -266,18 +288,13 @@ export const UserProvider = ({
   const hasAnthropic = hasApiKey.get("anthropic") ?? false;
   const hasGemini = hasApiKey.get("gemini") ?? false;
 
-  // Until auth settles, getCurrentUser answers unauthenticated (null), so a null user is not yet
-  // a signed-out visitor. Once a session is confirmed, the cached answer can still be that null,
-  // with isUserLoading already false; until the session's user arrives, the user isn't known.
-  // No timeout ends that wait, and nothing here signs a session out: a reconnect can confirm the
-  // session before the user's answer returns, so a missing user can't be told from a slow one, and
-  // signing out a live guest loses the account. A session whose account was deleted on another
-  // device (its token stays accepted for up to an hour) ends when Convex Auth's refresh fails.
+  // Wait for the profile bound to this session, not a pre-auth or stale answer.
+  // The v2 SDK watches for server-side session revocation and clears its token.
   const combinedLoading = anyLoading([
     isAuthLoading,
     isUserLoading,
     isAuthenticated && user === null,
-    isRegisteredUser &&
+    user !== null &&
       anyLoading([
         isPremiumLoading,
         isRateLimitLoading,
@@ -289,9 +306,8 @@ export const UserProvider = ({
   const contextValue = useMemo(
     () => ({
       user,
+      chatScope,
       isLoading: combinedLoading,
-      ensureSession,
-      signInGoogle,
       signOut,
       updateUser,
       // User capabilities and settings
@@ -310,9 +326,8 @@ export const UserProvider = ({
     }),
     [
       user,
+      chatScope,
       combinedLoading,
-      ensureSession,
-      signInGoogle,
       signOut,
       updateUser,
       hasPremium,

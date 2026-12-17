@@ -1,4 +1,5 @@
-import { act, render, waitFor } from "@testing-library/react";
+import type { FileUIPart } from "ai";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Chat from "../chat";
 
@@ -10,6 +11,7 @@ type ChatInputProps = {
 	selectedModel: string;
 	onSendAction: (message: string, options: { enableSearch: boolean }) => Promise<boolean>;
 	onSuggestionAction: (suggestion: string) => void;
+	onFileUploadAction: (files: File[]) => void;
 };
 
 const mocks = vi.hoisted(() => ({
@@ -25,11 +27,13 @@ const mocks = vi.hoisted(() => ({
 		current: { activeProfile: undefined as { _id: string } | undefined, isProfilesLoading: false },
 	},
 	chatId: { current: null as string | null },
+	session: { current: "original" },
 	isQueryLoading: { current: false },
 	files: { current: [] as File[] },
 	clearFiles: vi.fn<() => void>(),
-	processFiles: vi.fn<() => Promise<never[]>>(async () => []),
-	ensureSession: vi.fn<() => Promise<void>>(),
+	restoreFiles: vi.fn<(files: readonly File[]) => void>(),
+	processFiles: vi.fn<() => Promise<FileUIPart[]>>(async () => []),
+	addFiles: vi.fn<(files: File[]) => void>(),
 	handleCreateChat:
 		vi.fn<
 			(title: string, model: string, personaId?: string, profileId?: string) => Promise<string | null>
@@ -56,9 +60,11 @@ vi.mock("@/components/chat/conversation", () => ({
 		return null;
 	},
 }));
-vi.mock("../dialog-auth", () => ({ DialogAuth: () => null }));
+vi.mock("../dialog-auth", () => ({
+	DialogAuth: ({ open }: { open: boolean }) =>
+		open ? <div role="dialog" aria-label="Sign in to send" /> : null,
+}));
 vi.mock("@/components/ui/toast", () => ({ toast: vi.fn() }));
-vi.mock("@convex-dev/auth/react", () => ({ useAuthToken: () => null }));
 vi.mock("@convex-dev/react-query", () => ({ convexQuery: () => ({}) }));
 vi.mock("@tanstack/react-query", () => ({
 	useQuery: () => ({ data: undefined, isLoading: mocks.isQueryLoading.current }),
@@ -69,8 +75,8 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
 vi.mock("@/lib/chat-transport", () => ({
-	chatTransport: { sendMessages: mocks.sendMessages, reconnectToStream: async () => null },
-	setChatAuthToken: () => undefined,
+	createChatTransport: () => ({ sendMessages: mocks.sendMessages, reconnectToStream: async () => null }),
+	isChatSessionActive: (scope: string | null) => scope !== null && scope === currentScope(),
 }));
 vi.mock("@/providers/chat-session-provider", () => ({
 	useChatSession: () => ({
@@ -82,13 +88,17 @@ vi.mock("@/providers/chat-session-provider", () => ({
 vi.mock("@/providers/profile-provider", () => ({
 	useProfile: () => mocks.profile.current,
 }));
+const currentScope = () => {
+	const user = mocks.user.current.user;
+	return user && !user.isAnonymous ? `${user._id}:${mocks.session.current}` : null;
+};
 vi.mock("@/providers/user-provider", () => ({
 	useUser: () => ({
 		...mocks.user.current,
+		chatScope: currentScope(),
 		hasPremium: false,
 		hasApiKey: new Map(),
 		isApiKeysLoading: false,
-		ensureSession: mocks.ensureSession,
 	}),
 }));
 vi.mock("@/hooks/use-chat-operations", () => ({
@@ -109,9 +119,10 @@ vi.mock("@/hooks/use-chat-validation", () => ({
 vi.mock("@/hooks/use-file-handling", () => ({
 	useFileHandling: () => ({
 		files: mocks.files.current,
-		addFiles: vi.fn(),
+		addFiles: mocks.addFiles,
 		removeFile: vi.fn(),
 		clearFiles: mocks.clearFiles,
+		restoreFiles: mocks.restoreFiles,
 		processFiles: mocks.processFiles,
 		createOptimisticFiles: () => [],
 		hasFiles: mocks.files.current.length > 0,
@@ -121,35 +132,33 @@ vi.mock("@/hooks/use-file-handling", () => ({
 }));
 vi.mock("@/hooks/use-document-title", () => ({ useDocumentTitle: () => undefined }));
 
-/** Like the real session gate: concurrent callers share one pending session start. */
-function holdSession() {
-	let finish: () => void = () => undefined;
-	const session = new Promise<void>((resolve) => {
-		finish = resolve;
-	});
-	mocks.ensureSession.mockReturnValue(session);
-	return finish;
+const account = { user: { _id: "users:1", isAnonymous: false }, isLoading: false };
+
+function holdCreation() {
+	const pending = Promise.withResolvers<string>();
+	mocks.handleCreateChat.mockReturnValue(pending.promise);
+	return () => pending.resolve(`chats:pending-${++createdChats}`);
 }
 
+// Unique across tests: the chat registry is module state.
+let createdChats = 0;
+
 describe("Chat first send", () => {
-	// Unique across tests: the chat registry is module state, and a draft is only promoted to an id
-	// it doesn't hold yet
-	let createdChats = 0;
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.search.current = {};
-		mocks.user.current = { user: null, isLoading: false };
+		mocks.user.current = account;
 		mocks.profile.current = { activeProfile: undefined, isProfilesLoading: false };
 		mocks.chatId.current = null;
+		mocks.session.current = "original";
 		mocks.isQueryLoading.current = false;
 		mocks.files.current = [];
 		mocks.handleCreateChat.mockImplementation(async () => `chats:new-${++createdChats}`);
-		mocks.ensureSession.mockResolvedValue(undefined);
 		mocks.processFiles.mockResolvedValue([]);
 	});
 
-	it("starts one chat when a signed-out visitor sends again while their guest session starts", async () => {
-		const finishSession = holdSession();
+	it("starts one chat when a member sends again while creation is pending", async () => {
+		const finishCreation = holdCreation();
 		render(<Chat />);
 
 		// Block bodies: the handlers return submit's promise, which would make act async
@@ -164,7 +173,7 @@ describe("Chat first send", () => {
 		});
 
 		await act(async () => {
-			finishSession();
+			finishCreation();
 		});
 		await vi.waitFor(() => expect(mocks.sendMessages).toHaveBeenCalledTimes(1));
 
@@ -173,9 +182,9 @@ describe("Chat first send", () => {
 		await vi.waitFor(() => expect(mocks.chatInput.current?.isStartingChat).toBe(false));
 	});
 
-	it("starts one chat when a visitor sends while a ?q= link is starting one", async () => {
+	it("starts one chat when a member sends while a ?q= link is starting one", async () => {
 		mocks.search.current = { model: "gpt-5.4-nano", q: "from the link" };
-		const finishSession = holdSession();
+		const finishCreation = holdCreation();
 		render(<Chat />);
 		expect(mocks.chatInput.current?.isStartingChat).toBe(true);
 
@@ -183,7 +192,7 @@ describe("Chat first send", () => {
 			mocks.chatInput.current?.onSuggestionAction("manual");
 		});
 		await act(async () => {
-			finishSession();
+			finishCreation();
 		});
 		await vi.waitFor(() => expect(mocks.sendMessages).toHaveBeenCalledTimes(1));
 
@@ -194,7 +203,6 @@ describe("Chat first send", () => {
 	it("waits for a returning user's saved profile before starting a ?q= chat", async () => {
 		mocks.search.current = { model: "gpt-5.4-nano", q: "from the link" };
 		mocks.profile.current = { activeProfile: undefined, isProfilesLoading: true };
-		mocks.ensureSession.mockResolvedValue(undefined);
 		const { rerender } = render(<Chat />);
 
 		// Typed sends wait too
@@ -210,10 +218,56 @@ describe("Chat first send", () => {
 		expect(mocks.chatInput.current?.isSettingsLoading).toBe(false);
 	});
 
-	it("lets a signed-out visitor send at once: there are no saved settings to wait for", () => {
+	it.each([
+		{ state: "signed out", user: null },
+		{ state: "a retained guest row", user: { _id: "users:old", isAnonymous: true } },
+	])("opens sign-in before a typed send or suggestion for $state", async ({ user }) => {
+		mocks.user.current = { user, isLoading: false };
 		render(<Chat />);
-
 		expect(mocks.chatInput.current?.isSettingsLoading).toBe(false);
+		let sent: boolean | undefined;
+		await act(async () => {
+			sent = await mocks.chatInput.current?.onSendAction("draft", { enableSearch: false });
+			mocks.chatInput.current?.onSuggestionAction("suggestion");
+			mocks.chatInput.current?.onFileUploadAction([new File(["file"], "notes.txt")]);
+		});
+
+		expect(sent).toBe(false);
+		expect(await screen.findByRole("dialog", { name: "Sign in to send" })).toBeTruthy();
+		expect(mocks.addFiles).not.toHaveBeenCalled();
+		expect(mocks.processFiles).not.toHaveBeenCalled();
+		expect(mocks.handleCreateChat).not.toHaveBeenCalled();
+		expect(mocks.sendMessages).not.toHaveBeenCalled();
+	});
+
+	it("does not start a request while checking the session", async () => {
+		mocks.user.current = { user: null, isLoading: true };
+		render(<Chat />);
+		await act(async () => {
+			await mocks.chatInput.current?.onSendAction("hello", { enableSearch: false });
+			mocks.chatInput.current?.onSuggestionAction("example");
+		});
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(mocks.handleCreateChat).not.toHaveBeenCalled();
+		expect(mocks.sendMessages).not.toHaveBeenCalled();
+	});
+
+	it("does not upload or send if the session ends during creation", async () => {
+		const finishCreation = holdCreation();
+		mocks.files.current = [new File(["private"], "notes.txt")];
+		const { rerender } = render(<Chat />);
+		act(() => {
+			mocks.chatInput.current?.onSendAction("draft", { enableSearch: false });
+		});
+		expect(mocks.handleCreateChat).toHaveBeenCalledOnce();
+		mocks.user.current = { user: null, isLoading: false };
+		rerender(<Chat />);
+		await act(async () => {
+			finishCreation();
+		});
+		expect(mocks.processFiles).not.toHaveBeenCalled();
+		expect(mocks.sendMessages).not.toHaveBeenCalled();
+		expect(mocks.navigate).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -258,13 +312,6 @@ describe("Chat first send", () => {
 	it.each([
 		{ outcome: "the message went out", sent: true, arrange: () => undefined },
 		{
-			outcome: "the guest session couldn't start",
-			sent: false,
-			arrange: () => {
-				mocks.ensureSession.mockRejectedValue(new Error("Timed out"));
-			},
-		},
-		{
 			outcome: "the chat couldn't be created",
 			sent: false,
 			arrange: () => {
@@ -284,15 +331,21 @@ describe("Chat first send", () => {
 		expect(mocks.sendMessages).toHaveBeenCalledTimes(sent ? 1 : 0);
 	});
 
-	it("puts a ?q= link's query and model back in the input when its start fails", async () => {
+	it("returns the signed-out ?q= link to the composer without replay on sign-in", async () => {
 		mocks.search.current = { model: "gpt-5.4-mini", q: "from the link" };
-		mocks.ensureSession.mockRejectedValue(new Error("Timed out"));
-		render(<Chat />);
+		mocks.user.current = { user: null, isLoading: false };
+		const { rerender } = render(<Chat />);
 
 		// The link is processed once; sending from the input is the retry
 		await waitFor(() => expect(mocks.chatInput.current?.initialValue).toBe("from the link"));
 		expect(mocks.chatInput.current?.selectedModel).toBe("gpt-5.4-mini");
+		expect(await screen.findByRole("dialog", { name: "Sign in to send" })).toBeTruthy();
+		expect(mocks.navigate).toHaveBeenCalledWith({ to: "/", replace: true });
+		mocks.search.current = {};
+		mocks.user.current = account;
+		rerender(<Chat />);
 		expect(mocks.handleCreateChat).not.toHaveBeenCalled();
+		expect(mocks.sendMessages).not.toHaveBeenCalled();
 	});
 
 	it("sends a ?q= link's first message with the link's model, not the default", async () => {
@@ -306,19 +359,85 @@ describe("Chat first send", () => {
 		});
 	});
 
-	it("keeps a signed-in user's attachments when a new chat has no text to start from", async () => {
+	it.each(["", "  "])("keeps a signed-in member’s attachments when a new chat has no prompt (%j)", async (prompt) => {
 		mocks.user.current = { user: { _id: "users:1", isAnonymous: false }, isLoading: false };
 		mocks.files.current = [new File(["notes"], "notes.txt")];
 		render(<Chat />);
 
 		let result: boolean | undefined;
 		await act(async () => {
-			result = await mocks.chatInput.current?.onSendAction("", { enableSearch: false });
+			result = await mocks.chatInput.current?.onSendAction(prompt, { enableSearch: false });
 		});
 
 		expect(result).toBe(false);
 		expect(mocks.handleCreateChat).not.toHaveBeenCalled();
 		expect(mocks.clearFiles).not.toHaveBeenCalled();
+	});
+
+	it("sends a file-only reply in an existing chat without an empty text part", async () => {
+		const uploadedFile: FileUIPart = {
+			type: "file",
+			mediaType: "text/plain",
+			filename: "notes.txt",
+			url: "https://files.example.invalid/notes.txt",
+		};
+		mocks.chatId.current = "chats:with-upload";
+		mocks.files.current = [new File(["notes"], "notes.txt")];
+		mocks.processFiles.mockResolvedValue([uploadedFile]);
+		render(<Chat />);
+		let sent: boolean | undefined;
+		await act(async () => {
+			sent = await mocks.chatInput.current?.onSendAction("", { enableSearch: false });
+		});
+
+		expect(sent).toBe(true);
+		expect(mocks.handleCreateChat).not.toHaveBeenCalled();
+		expect(mocks.restoreFiles).not.toHaveBeenCalled();
+		expect(mocks.sendMessages.mock.calls[0]?.[0]).toMatchObject({
+			messages: [{ role: "user", parts: [uploadedFile] }],
+		});
+	});
+
+	it("restores the failed file-only reply instead of sending an empty message", async () => {
+		mocks.chatId.current = "chats:failed-upload";
+		mocks.files.current = [new File(["notes"], "notes.txt")];
+		render(<Chat />);
+		let sent: boolean | undefined;
+		await act(async () => {
+			sent = await mocks.chatInput.current?.onSendAction("", { enableSearch: false });
+		});
+
+		expect(sent).toBe(false);
+		expect(mocks.processFiles).toHaveBeenCalledOnce();
+		expect(mocks.restoreFiles).toHaveBeenCalledExactlyOnceWith(mocks.files.current);
+		expect(mocks.sendMessages).not.toHaveBeenCalled();
+	});
+
+	it.each(["chat", "account"] as const)("does not revive a failed reply after changing %s", async (scope) => {
+		const pending = Promise.withResolvers<FileUIPart[]>();
+		mocks.chatId.current = "chats:source";
+		mocks.files.current = [new File(["notes"], "notes.txt")];
+		mocks.processFiles.mockReturnValue(pending.promise);
+		const { rerender } = render(<Chat />);
+		let submission: Promise<boolean> | undefined;
+		act(() => {
+			submission = mocks.chatInput.current?.onSendAction("", { enableSearch: false });
+		});
+		expect(mocks.processFiles).toHaveBeenCalledOnce();
+
+		if (scope === "chat") {
+			mocks.chatId.current = "chats:different";
+		} else {
+			mocks.user.current = { user: { _id: "users:different", isAnonymous: false }, isLoading: false };
+		}
+		rerender(<Chat />);
+		await act(async () => {
+			pending.resolve([]);
+			await expect(submission).resolves.toBe(false);
+		});
+
+		expect(mocks.restoreFiles).not.toHaveBeenCalled();
+		expect(mocks.sendMessages).not.toHaveBeenCalled();
 	});
 
 	it("hands a ?q= link's query back when its attachments can't be processed", async () => {
@@ -348,21 +467,33 @@ describe("Chat first send", () => {
 		expect(container.innerHTML).toBe("");
 		expect(mocks.navigate).toHaveBeenCalledWith({ to: "/", replace: true });
 
-		// The next person on this browser starts a guest and goes back to the same chat
-		mocks.user.current = { user: { _id: "users:next", isAnonymous: true }, isLoading: false };
+		// A different Google account visits the same chat on this browser
+		mocks.user.current = { user: { _id: "users:next", isAnonymous: false }, isLoading: false };
 		rerender(<Chat />);
 		expect(mocks.conversation.current).toEqual([]);
 	});
 
-	it("keeps a visitor's first message when their guest account arrives", async () => {
+	it("never reuses a chat instance when the same person returns with a new session", async () => {
+		mocks.chatId.current = "chats:before-reauth";
+		const { rerender } = render(<Chat />);
+		await act(async () => {
+			await mocks.chatInput.current?.onSendAction("old-session note", { enableSearch: false });
+		});
+		await waitFor(() => expect(mocks.conversation.current).toHaveLength(1));
+
+		rerender(<p>Settings</p>);
+		mocks.session.current = "reauthenticated";
+		rerender(<Chat />);
+		expect(mocks.conversation.current).toEqual([]);
+	});
+
+	it("keeps a signed-in member's first message when moving to the new chat", async () => {
 		const { rerender } = render(<Chat />);
 		await act(async () => {
 			await mocks.chatInput.current?.onSendAction("first", { enableSearch: false });
 		});
 		const newChatId = await mocks.handleCreateChat.mock.results[0]?.value;
 
-		// The guest's user loads as the page moves to the new chat
-		mocks.user.current = { user: { _id: "users:guest", isAnonymous: true }, isLoading: false };
 		mocks.chatId.current = newChatId ?? null;
 		rerender(<Chat />);
 

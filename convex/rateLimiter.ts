@@ -4,7 +4,7 @@ import { components } from "./_generated/api";
 import { PERIODS, RATE_LIMITS } from "./lib/rateLimitConstants";
 
 export const rateLimiter = new RateLimiter(components.rateLimiter, {
-  // Anonymous users: daily limit
+  // Historical guest bucket, retained for already-issued refund receipts only.
   anonymousDaily: {
     kind: "fixed window",
     rate: RATE_LIMITS.ANONYMOUS_DAILY,

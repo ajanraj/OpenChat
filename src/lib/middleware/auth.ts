@@ -5,6 +5,7 @@
 import { createMiddleware } from "@tanstack/react-start";
 import { ConvexHttpClient } from "convex/browser";
 
+import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 
 // =============================================================================
@@ -64,15 +65,6 @@ const extractAuthToken = (request: Request): string | null => {
   return authHeader.slice(7);
 };
 
-/**
- * Create an authenticated Convex client with the given token
- */
-const createAuthenticatedClient = (token: string): ConvexHttpClient => {
-  const client = new ConvexHttpClient(getConvexUrl());
-  client.setAuth(token);
-  return client;
-};
-
 // =============================================================================
 // Response Helpers
 // =============================================================================
@@ -123,25 +115,63 @@ export const badRequest = (message = "Bad request"): Response =>
 // Auth Middleware
 // =============================================================================
 
-/**
- * Auth middleware that extracts token and creates authenticated Convex client.
- * Provides: { token, client } in context
- */
+class ConvexSessionRejectedError extends Error {
+  constructor() {
+    super("Convex rejected the session");
+    this.name = "ConvexSessionRejectedError";
+  }
+}
+
+const requireGoogleSignIn = () =>
+  unauthorized("Sign in with Google to continue.");
+
+/** A bearer alone is not access: Convex must resolve a live registered account. */
+export const authenticateServerRequest = async (
+  request: Request
+): Promise<AuthContextWithUser | Response> => {
+  const token = extractAuthToken(request);
+  if (token === null || token === "") {
+    return requireGoogleSignIn();
+  }
+
+  let verifying = true;
+  const client = new ConvexHttpClient(getConvexUrl(), {
+    auth: token,
+    fetch: async (input, init) => {
+      const response = await fetch(input, init);
+      if (verifying && (response.status === 401 || response.status === 403)) {
+        throw new ConvexSessionRejectedError();
+      }
+      return response;
+    },
+  });
+  try {
+    const user = await client.query(api.users.getCurrentUser, {});
+    if (user === null || user.isAnonymous === true) {
+      return requireGoogleSignIn();
+    }
+    return { token, client, user };
+  } catch (error) {
+    if (error instanceof ConvexSessionRejectedError) {
+      return requireGoogleSignIn();
+    }
+    return json(
+      { error: "Couldn't verify your session. Please try again." },
+      { status: 503 }
+    );
+  } finally {
+    verifying = false;
+  }
+};
+
 export const authMiddleware = createMiddleware().server(
   async ({ next, request }) => {
-    const token = extractAuthToken(request);
-
-    if (token === null || token === "") {
-      return unauthorized();
+    const auth = await authenticateServerRequest(request);
+    if (auth instanceof Response) {
+      return auth;
     }
-
-    const client = createAuthenticatedClient(token);
-
     return await next({
-      context: {
-        token,
-        client,
-      },
+      context: auth,
     });
   }
 );

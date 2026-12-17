@@ -228,9 +228,6 @@ export const executeTask = internalAction({
     }
 
     try {
-      // Validate memory backend config before creating the chat
-      const redisCredentials = getRedisCredentials();
-
       // Get user details
       const user: Doc<"users"> | null = await ctx.runQuery(
         internal.users.getUser,
@@ -241,6 +238,14 @@ export const executeTask = internalAction({
       if (!user) {
         throw new Error("User not found");
       }
+      if (user.isAnonymous === true) {
+        return await finish("paused", {
+          errorMessage: "Scheduled runs require a registered account.",
+        });
+      }
+
+      // Validate memory backend config before creating the chat
+      const redisCredentials = getRedisCredentials();
 
       // Get profile if assigned (validate ownership to prevent cross-user data leakage)
       const fetchedProfile = task.profileId

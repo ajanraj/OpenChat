@@ -1,7 +1,11 @@
-import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { ConvexQueryClient } from "@convex-dev/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import { ConvexReactClient } from "convex/react";
+import type { ReactNode } from "react";
+
+import { V2_ACCESS_TOKEN_LEEWAY_SECONDS } from "@/convex/lib/auth_v2_policy";
+
+import { AuthV2Provider } from "./auth-v2-provider";
 
 const convexUrl: unknown = import.meta.env.VITE_CONVEX_URL;
 if (typeof convexUrl !== "string") {
@@ -9,7 +13,11 @@ if (typeof convexUrl !== "string") {
     "VITE_CONVEX_URL is not set; add your Convex deployment URL to the environment."
   );
 }
-const client = new ConvexReactClient(convexUrl);
+
+const client = new ConvexReactClient(convexUrl, {
+  // Renew JWTs far enough ahead of expiry to cover a full chat request.
+  authRefreshTokenLeewaySeconds: V2_ACCESS_TOKEN_LEEWAY_SECONDS,
+});
 
 /**
  * The app's QueryClient, wired so convexQuery() keys are fetched and kept live through `client`.
@@ -41,6 +49,6 @@ export const createConvexQueryClient = () => {
   return queryClient;
 };
 
-export const ConvexProvider = ({ children }: { children: React.ReactNode }) => (
-  <ConvexAuthProvider client={client}>{children}</ConvexAuthProvider>
+export const ConvexProvider = ({ children }: { children: ReactNode }) => (
+  <AuthV2Provider client={client}>{children}</AuthV2Provider>
 );

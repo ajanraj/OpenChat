@@ -21,41 +21,32 @@ import type { Doc } from "../../convex/_generated/dataModel";
 export const useChatValidation = () => {
   const { rateLimitStatus } = useUser();
 
-  const checkRateLimits = useCallback(
-    (isAuthenticated: boolean, setHasDialogAuth: (value: boolean) => void) => {
-      try {
-        // Unknown for a visitor without an account yet, or while it loads: let the send through,
-        // since the server enforces the limits anyway
-        if (!rateLimitStatus) {
-          return true;
-        }
-
-        const remaining = rateLimitStatus.effectiveRemaining;
-        const plural = remaining === 1 ? "query" : "queries";
-
-        if (remaining === 0 && !isAuthenticated) {
-          setHasDialogAuth(true);
-          return false;
-        }
-
-        if (remaining === REMAINING_QUERY_ALERT_THRESHOLD) {
-          toast({
-            title: `Only ${remaining} ${plural} remaining today.`,
-            status: "info",
-          });
-        }
-
+  const checkRateLimits = useCallback(() => {
+    try {
+      // The server enforces credits, including while status is unavailable.
+      if (!rateLimitStatus) {
         return true;
-      } catch {
-        toast({
-          title: "Failed to check rate limits",
-          status: "error",
-        });
-        return false;
       }
-    },
-    [rateLimitStatus]
-  );
+
+      const remaining = rateLimitStatus.effectiveRemaining;
+      const plural = remaining === 1 ? "query" : "queries";
+
+      if (remaining === REMAINING_QUERY_ALERT_THRESHOLD) {
+        toast({
+          title: `Only ${remaining} ${plural} remaining today.`,
+          status: "info",
+        });
+      }
+
+      return true;
+    } catch {
+      toast({
+        title: "Failed to check rate limits",
+        status: "error",
+      });
+      return false;
+    }
+  }, [rateLimitStatus]);
 
   const validateModelAccess = useCallback(
     (

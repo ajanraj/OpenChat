@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ERROR_CODES } from "../../src/lib/error-codes";
@@ -8,8 +7,9 @@ import {
   saveConnection,
   setConnectorEnabled,
 } from "../connectors";
+import { getAuthUserId } from "../lib/auth_identity";
 
-vi.mock(import("@convex-dev/auth/server"), () => ({
+vi.mock(import("../lib/auth_identity"), () => ({
   getAuthUserId: vi.fn<typeof getAuthUserId>(),
 }));
 

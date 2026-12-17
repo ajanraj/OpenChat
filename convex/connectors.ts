@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 
 import { ERROR_CODES } from "../src/lib/error-codes";
@@ -11,6 +10,7 @@ import {
 } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { getCurrentUserOrThrow } from "./lib/auth_helper";
+import { getAuthUserId } from "./lib/auth_identity";
 
 // Type for connector types
 const CONNECTOR_TYPES = v.union(

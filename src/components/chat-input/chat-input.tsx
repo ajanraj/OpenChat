@@ -26,7 +26,7 @@ import { SelectReasoningEffort } from "./select-reasoning-effort";
 type ChatInputProps = {
 	status: ChatStatus;
 	/**
-	 * A new chat is starting (guest sign-in, chat creation, then its first response): the input
+	 * A new chat is starting (chat creation, then its first response): the input
 	 * holds further sends, while typing stays open. Until the chat's request exists there is nothing
 	 * to stop; once it does, Stop works as usual.
 	 */
@@ -36,6 +36,8 @@ type ChatInputProps = {
 	 * persona) are still loading: sends wait so the message uses them. Typing doesn't wait.
 	 */
 	isSettingsLoading?: boolean;
+	/** A new chat needs a text prompt; an existing chat also accepts attachment-only replies. */
+	requiresText?: boolean;
 	stop: () => void;
 	/** Resolves whether the message went out; if it didn't, the input gives the text back. */
 	onSendAction: (message: string, options: { enableSearch: boolean }) => Promise<boolean>;
@@ -74,6 +76,7 @@ export function ChatInput({
 	status,
 	isStartingChat = false,
 	isSettingsLoading = false,
+	requiresText = false,
 	stop,
 	onSendAction,
 	files,
@@ -92,7 +95,7 @@ export function ChatInput({
 	initialValue = "",
 }: ChatInputProps) {
 	const isRequestActive = status === "streaming" || status === "submitted";
-	// Starting a guest session and a chat can take seconds before the request exists
+	// Creating a chat can take seconds before the request exists
 	const isStartPending = isStartingChat && !isRequestActive;
 	// A held send keeps the message in the input
 	const isSendHeld = isStartingChat || isSettingsLoading;
@@ -117,13 +120,16 @@ export function ChatInput({
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
 	const isEmpty = value.trim() === "";
+	const needsText = isUserAuthenticated && requiresText && files.length > 0 && isEmpty;
+	const canSend = !isUserAuthenticated || !isEmpty || (!requiresText && files.length > 0);
 	const handleValueChange = useCallback((nextValue: string) => {
 		setDraftValue(nextValue);
 	}, []);
 
-	// Clears the input at once. A message that didn't go out (e.g. the session couldn't start) comes
+	// Clears the input at once. A message that didn't go out (e.g. sign-in required) comes
 	// back, ahead of anything typed while it was on its way
 	const send = useCallback(() => {
+		if (!canSend) return;
 		const message = value;
 		setDraftValue("");
 		void onSendAction(message, { enableSearch: searchEnabled }).then((sent) => {
@@ -131,7 +137,7 @@ export function ChatInput({
 				setDraftValue((current) => restoreAheadOf(current, message));
 			}
 		});
-	}, [onSendAction, searchEnabled, value]);
+	}, [canSend, onSendAction, searchEnabled, value]);
 
 	// Enter while saved settings load sends nothing, so the status says why, then that sending works
 	// once they arrive; that lasts until the next hold or request, so it is never stale or repeated
@@ -168,20 +174,15 @@ export function ChatInput({
 			return;
 		}
 
-		if (!value.trim()) {
-			// Prevent double submission or empty submission
-			return;
-		}
-
 		send();
 	};
 
 	const handleSuggestionClick = useCallback(
 		(suggestion: string) => {
 			setDraftValue(suggestion);
-			onSuggestionAction(suggestion);
+			if (!isSendHeld && !isRequestActive) onSuggestionAction(suggestion);
 		},
-		[onSuggestionAction],
+		[onSuggestionAction, isSendHeld, isRequestActive],
 	);
 
 	const handlePaste = useCallback(
@@ -305,22 +306,33 @@ export function ChatInput({
 	}, [isRequestActive]);
 
 	// Compute tooltip text and icon without nested ternary expressions
-	let tooltipText = "Send";
+	const sendLabel = isUserAuthenticated ? "Send message" : "Sign in to send";
+	let placeholder = isUserAuthenticated ? "How can I help you today?" : "Sign in to send a message";
+	let tooltipText = sendLabel;
 	let sendIcon = <ArrowUp className="size-4" />;
 	if (isRequestActive) {
 		tooltipText = "Stop";
 		sendIcon = <Stop className="size-4" />;
 	} else if (isStartPending) {
-		sendIcon = <SpinnerGapIcon className="size-4 animate-spin" />;
+		tooltipText = "Starting your chat…";
+		sendIcon = <SpinnerGapIcon aria-hidden="true" className="size-4 animate-spin" />;
+	} else if (isSettingsLoading) {
+		placeholder = isUserAuthenticated ? "Loading your settings…" : "Checking your session…";
+		tooltipText = placeholder;
+	} else if (needsText) {
+		placeholder = "Add a message to start this chat";
+		tooltipText = placeholder;
 	}
 	// Announced to screen readers: why a send is waiting, and when it no longer is
 	let holdStatus = "";
 	if (isStartPending) {
 		holdStatus = "Starting your chat…";
 	} else if (settingsWait === "waiting") {
-		holdStatus = "Loading your settings…";
+		holdStatus = placeholder;
+	} else if (!isSettingsLoading && !isRequestActive && needsText) {
+		holdStatus = placeholder;
 	} else if (settingsWait === "ready") {
-		holdStatus = "Ready to send.";
+		holdStatus = isUserAuthenticated ? "Ready to send." : "Sign in to send.";
 	}
 
 	return (
@@ -349,7 +361,7 @@ export function ChatInput({
 						className="mt-2 ml-2 text-foreground leading-[1.3]"
 						disabled={isRequestActive}
 						onKeyDown={handleKeyDown}
-						placeholder="How can I help you today?"
+						placeholder={placeholder}
 						ref={textareaRef}
 					/>
 					<PromptInputActions className="mt-5 w-full justify-between px-2 sm:px-2">
@@ -395,12 +407,9 @@ export function ChatInput({
 						<PromptInputAction tooltip={tooltipText}>
 							<Button
 								aria-busy={isStartPending}
-								aria-label="Send message"
+								aria-label={isRequestActive ? "Stop" : sendLabel}
 								className="origin-right scale-90 transform rounded-full transition-all duration-300 ease-out sm:scale-100"
-								disabled={
-									!isRequestActive &&
-									(isSendHeld || (!value.trim() && files.length === 0))
-								}
+								disabled={!isRequestActive && (isSendHeld || !canSend)}
 								onClick={handleMainClick}
 								size="sm"
 								type="button"

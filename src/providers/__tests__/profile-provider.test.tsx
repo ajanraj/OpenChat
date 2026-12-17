@@ -71,9 +71,8 @@ const mockUser = (user: MockUser | null, isLoading = false) => {
               ? {}
               : { activeProfileId: testId<"profiles">(user.activeProfileId) }),
           },
+    chatScope: null,
     isLoading,
-    ensureSession: signedOutStub,
-    signInGoogle: signedOutStub,
     signOut: signedOutStub,
     updateUser: signedOutStub,
     hasPremium: false,
@@ -353,13 +352,13 @@ describe("ProfileProvider chatListProfileId", () => {
     ).toBe("undefined");
   });
 
-  it("is null for a signed-out visitor, who has no chats until their first message", () => {
+  it("is null for a signed-out visitor", () => {
     expect(renderChatListProfileId(null, { data: [], isLoading: false })).toBe(
       "null"
     );
   });
 
-  it("uses an anonymous user's active profile, or null before their first chat", () => {
+  it("ignores a retained anonymous profile ID", () => {
     const anonymous = { _id: "users:anon", isAnonymous: true };
 
     expect(
@@ -367,7 +366,7 @@ describe("ProfileProvider chatListProfileId", () => {
         { ...anonymous, activeProfileId: "profiles:anon" },
         { data: [], isLoading: false }
       )
-    ).toBe("profiles:anon");
+    ).toBe("null");
     expect(
       renderChatListProfileId(anonymous, { data: [], isLoading: false })
     ).toBe("null");

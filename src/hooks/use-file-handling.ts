@@ -39,6 +39,12 @@ export const useFileHandling = () => {
     setFiles([]);
   }, []);
 
+  const restoreFiles = useCallback((previousFiles: readonly File[]) => {
+    // Keep files selected while the upload ran. If a file was reselected,
+    // insert that same File object only once.
+    setFiles((current) => [...new Set([...previousFiles, ...current])]);
+  }, []);
+
   const processFiles = useCallback(
     async (chatId: Id<"chats">): Promise<FileUIPart[]> => {
       if (files.length === 0) {
@@ -66,6 +72,7 @@ export const useFileHandling = () => {
     addFiles,
     removeFile,
     clearFiles,
+    restoreFiles,
     processFiles,
     createOptimisticFiles,
     hasFiles: files.length > 0,

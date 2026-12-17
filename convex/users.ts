@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import type { Infer } from "convex/values";
 
@@ -17,28 +16,46 @@ import {
   ensureAuthenticated,
   getCurrentUserOrNull,
 } from "./lib/auth_helper";
+import { getAuthUserId } from "./lib/auth_identity";
+import { deleteV2AuthData } from "./lib/auth_v2_cleanup";
 import { deleteAuthAccounts, purgeUserDataBatch } from "./lib/cleanup_helper";
 import * as credits from "./lib/credits";
 import { rateLimiter } from "./rateLimiter";
 import { User } from "./schema/user";
 import { hasActivePremium } from "./stripe";
 
+const userDocument = v.object({
+  _id: v.id("users"),
+  _creationTime: v.number(),
+  ...User.fields,
+});
+
 export const getCurrentUser = query({
   args: {},
-  returns: v.union(
-    v.null(),
-    v.object({
-      _id: v.id("users"),
-      _creationTime: v.number(),
-      ...User.fields,
-    })
-  ),
+  returns: v.union(v.null(), userDocument),
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) {
       return null;
     }
     return await ctx.db.get("users", userId);
+  },
+});
+
+/** Bind a cached profile to the session this connection actually authenticated. */
+export const getCurrentSessionUser = query({
+  args: { sessionSubject: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ sessionSubject: v.string(), user: userDocument })
+  ),
+  handler: async (ctx, { sessionSubject }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (identity?.subject !== sessionSubject) {
+      return null;
+    }
+    const user = await getCurrentUserOrNull(ctx);
+    return user === null ? null : { sessionSubject, user };
   },
 });
 
@@ -58,13 +75,6 @@ export const userHasPremium = query({
     }
   },
 });
-
-// Note: User initialization logic has been moved to convex/auth.ts
-// in the createOrUpdateUser callback for better security and simplicity
-
-// Note: storeCurrentUser mutation has been removed.
-// User creation and initialization is now handled by the createOrUpdateUser
-// callback in convex/auth.ts for better security and simplicity.
 
 export const updateUserProfile = mutation({
   args: {
@@ -119,13 +129,9 @@ export const incrementStandardCredits = mutation({
     }
 
     const isPremium = await hasActivePremium(ctx, user._id);
-    const isAnonymous = user.isAnonymous ?? false;
 
     if (!isPremium) {
-      const dailyLimitName = isAnonymous
-        ? "anonymousDaily"
-        : "authenticatedDaily";
-      await rateLimiter.limit(ctx, dailyLimitName, {
+      await rateLimiter.limit(ctx, "authenticatedDaily", {
         key: userId,
         count: creditsToConsume,
         throws: true,
@@ -249,10 +255,10 @@ export const getRateLimitStatus = query({
     }
 
     const isPremium = await hasActivePremium(ctx, user._id);
-    const dailyName =
-      user.isAnonymous === true ? "anonymousDaily" : "authenticatedDaily";
     const [daily, monthly, premium] = await Promise.all([
-      isPremium ? null : getRateLimitBucket(ctx, dailyName, user._id),
+      isPremium
+        ? null
+        : getRateLimitBucket(ctx, "authenticatedDaily", user._id),
       getRateLimitBucket(ctx, "standardMonthly", user._id),
       isPremium ? getRateLimitBucket(ctx, "premiumMonthly", user._id) : null,
     ]);
@@ -261,17 +267,13 @@ export const getRateLimitStatus = query({
   },
 });
 
-// Note: mergeAnonymousToGoogleAccount mutation has been removed.
-// The application no longer automatically merges anonymous accounts with Google accounts
-// for security and simplicity. Users who sign in with Google will start with fresh accounts.
-
 /**
- * Deletes the signed-in account. Auth accounts and the user record go right away, so nobody can
- * sign back in to it; everything else is purged in the background (purgeDeletedUserData), whose
- * first batch deletes the sessions so no device can refresh its token. Open checkouts,
+ * Deletes the signed-in account. Both Google auth mappings, v2 sessions and the user record
+ * go right away, so nobody can sign back in to it. The background purge (purgeDeletedUserData)
+ * first deletes retained legacy sessions, including their refresh tokens. Open checkouts,
  * subscriptions that can still bill and Composio connected accounts are revoked
- * (account_deletion.revokeDeletedUserAccess). Stripe billing records are kept. Calling it again
- * after the user is gone is a no-op.
+ * (account_deletion.revokeDeletedUserAccess). Stripe billing records are kept. Requests with
+ * a revoked or missing session are rejected, so retries cannot enqueue another deletion.
  */
 export const deleteAccount = mutation({
   args: {},
@@ -281,10 +283,7 @@ export const deleteAccount = mutation({
     if (!userId) {
       throw new ConvexError(ERROR_CODES.NOT_AUTHENTICATED);
     }
-    if (!(await ctx.db.get("users", userId))) {
-      return null;
-    }
-
+    await deleteV2AuthData(ctx, userId);
     await deleteAuthAccounts(ctx, userId);
     await ctx.db.delete("users", userId);
     await ctx.scheduler.runAfter(0, internal.users.purgeDeletedUserData, {
@@ -299,8 +298,7 @@ export const deleteAccount = mutation({
   },
 });
 
-// A session token issued before the deletion stays valid for Convex Auth's default JWT lifetime
-// (1 hour) and can still write rows, so the purge runs once more after it expires.
+// Retain the extra purge as a safety net for writes already in flight at deletion/cutover.
 const FINAL_PURGE_DELAY_MS = 65 * 60 * 1000;
 
 /**
@@ -409,15 +407,14 @@ export const incrementStandardCreditsInternal = internalMutation({
     if (!user) {
       throw new ConvexError(ERROR_CODES.USER_NOT_FOUND);
     }
+    if (user.isAnonymous === true) {
+      throw new ConvexError(ERROR_CODES.NOT_AUTHENTICATED);
+    }
 
     const isPremium = await hasActivePremium(ctx, user._id);
-    const isAnonymous = user.isAnonymous ?? false;
 
     if (!isPremium) {
-      const dailyLimitName = isAnonymous
-        ? "anonymousDaily"
-        : "authenticatedDaily";
-      await rateLimiter.limit(ctx, dailyLimitName, {
+      await rateLimiter.limit(ctx, "authenticatedDaily", {
         key: userId,
         count: creditsToConsume,
         throws: true,

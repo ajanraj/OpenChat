@@ -32,7 +32,9 @@ bunx convex login
 bunx convex dev --once
 ```
 
-This will:
+This creates the dev deployment and sets its URL. If the first push reports missing `AUTH_GOOGLE_ID` or `AUTH_GOOGLE_SECRET`, set both on that deployment in step 4, then rerun `bunx convex dev --once`. The mounted Google component validates those credentials even when the v2 pilot is off.
+
+The setup will:
 
 - Create a new Convex project in your dashboard
 - Generate a `convex/` directory with your schema
@@ -63,24 +65,18 @@ Configure the required and optional Convex environment variables for your applic
 
 ### A. Authentication (Required)
 
-OS Chat uses Convex Auth for authentication with Google OAuth.
+OS Chat uses Convex Auth v2 and Google OAuth. You can browse public pages without an account, but sending messages requires Google sign-in. V2 uses Convex's deployment signing key; a new deployment does not need the v1 auth installer or its key variables.
 
-1. **Initialize Convex Auth:**
-
-   ```bash
-   bunx @convex-dev/auth
-   ```
-
-2. **Set up Google OAuth:**
-   - Follow the [Google OAuth Setup Guide](https://labs.convex.dev/auth/config/oauth/google)
-   - Set your Google OAuth credentials in Convex:
+1. **Set up Google OAuth:**
+   - Follow the [Convex Auth v2 OAuth guide](https://docs.convex.dev/auth/convex-auth/methods/oauth). Register `https://<your-deployment>.convex.site/oauth/google/callback` in the Google OAuth client (not the app's `/auth/callback`, which is for connectors).
+   - Set the existing Google client credentials in Convex before the first successful deploy of the auth component:
 
    ```bash
    bunx convex env set AUTH_GOOGLE_ID your-google-client-id
    bunx convex env set AUTH_GOOGLE_SECRET your-google-client-secret
    ```
 
-3. **Set Required Environment Variables:**
+2. **Set Required Environment Variables:**
 
    ```bash
    # Generate and set API key encryption secret in Convex (REQUIRED)
@@ -89,9 +85,16 @@ OS Chat uses Convex Auth for authentication with Google OAuth.
    # Shared server-route secret (REQUIRED): paste the exact SERVER_ROUTE_SECRET value from .env
    bunx convex env set SERVER_ROUTE_SECRET paste-the-value-from-env
 
-   # Set site URL for development
+   # The bare frontend origin. Use HTTPS for any non-loopback deployment.
    bunx convex env set SITE_URL http://localhost:3000
    ```
+
+#### Cut over an existing Convex Auth v1 deployment
+
+1. Use a separate staging deployment with synthetic v1 account and guest data first. Before cutover in **each** environment, register its own `CONVEX_SITE_URL` plus `/oauth/google/callback` with that environment’s existing Google OAuth client. A staging callback does not enable the production callback. Retain the old URI and key material in case of a pre-cutover revert. Confirm the environment’s exact frontend `SITE_URL`, and check native component registration and generated APIs on staging with `bunx convex dev --once`. Never replace a production dataset or drop the retained v1 tables during this migration.
+2. Verify a returning Google account signs in with its same OS Chat user ID, chats, settings, and billing references. The server uses Google's verified immutable subject, never email, to read the original mapping. Verify a new Google account gets a distinct user, a visitor can't send/upload/use protected APIs without signing in, and any explicitly published shared link still opens. Test fresh login, OAuth cancellation, refresh, logout, account deletion, and a streamed message. Check that legacy tokens are rejected and guest data is neither copied nor attached to a Google account.
+3. Plan a coordinated backend and frontend release after staging checks. Let active generations finish before changing issuers, then release the v2 Convex backend before the matching web build. Expect a short sign-in interruption between the two releases. Tell existing members to sign in again with the same Google account: there is no supported v1 session transfer. Old guest sessions can't sign in again; this release does not delete their data, move it to another account, or perform a bulk user migration. When publishing the revised privacy policy, set its Effective Date to the actual publication date, not the PR date.
+4. **Rollback:** Keep a known-good pre-cutover build and a recovery point. Prefer a v2 roll-forward if the signed-in-only requirement must stay in effect. A pre-cutover build restores guest behavior and can trust still-valid legacy browser sessions again; signing out of v2 does not revoke them. Only consider that coordinated revert before v2-only accounts exist, with an explicit decision about those sessions. After new v2 users exist, do not restore the old v1-only build: it cannot see their Google mappings and can split their histories. Pause sign-in if needed and roll forward with the same v2 component and account mapping. A return to v1 at that point would require a separately verified Google-subject bridge for those IDs before allowing logins; never match by email or delete tables to force rollback.
 
 ### B. Cloudflare R2 Storage (Required for file uploads)
 

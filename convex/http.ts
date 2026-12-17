@@ -2,15 +2,12 @@ import { httpRouter } from "convex/server";
 import type Stripe from "stripe";
 
 import { httpAction } from "./_generated/server";
-import { auth } from "./auth";
 import { handleStripeEvent, stripeApi } from "./stripe";
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 const http = httpRouter();
-
-auth.addHttpRoutes(http);
 
 // Stripe webhook: verify the signature, then sync via handleStripeEvent. Non-2xx responses make
 // Stripe redeliver, so every handler is safe to run more than once.

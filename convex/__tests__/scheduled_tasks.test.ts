@@ -59,7 +59,9 @@ const NEXT_DAY_9AM_NY = Date.parse("2026-11-01T14:00:00Z");
 const MINUTE = 60 * 1000;
 
 const createFakeCtx = () => {
-  const tables = new Map<string, Row[]>();
+  const tables = new Map<string, Row[]>([
+    ["users", [{ _id: USER_ID, isAnonymous: false }]],
+  ]);
   const jobs: Job[] = [];
   let nextId = 0;
   const newId = (table: string) => {
@@ -351,6 +353,32 @@ describe("scheduled task run lifecycle", () => {
   });
 
   describe("startScheduledRun internal mutation", () => {
+    it("pauses a retained guest's task without claiming, rescheduling, or dropping data", async () => {
+      const fake = createFakeCtx();
+      fake.ctx.db.patch("users", USER_ID, { isAnonymous: true });
+      const { taskId, jobId } = seedDueTask(fake);
+      expect(fake.find(taskId)?.scheduledFunctionId).toBe(jobId);
+
+      await call(startScheduledRun, fake.ctx, { taskId });
+
+      expect(fake.find(taskId)).not.toHaveProperty("scheduledFunctionId");
+      expect({
+        action: pendingJobs(fake, ACTION).length,
+        next: pendingJobs(fake, RUN).length,
+        history: fake.rows("task_history").length,
+        task: fake.find(taskId)?.status,
+        nextExecution: fake.find(taskId)?.nextExecution,
+        prompt: fake.find(taskId)?.prompt,
+      }).toStrictEqual({
+        action: 0,
+        next: 0,
+        history: 0,
+        task: "paused",
+        nextExecution: undefined,
+        prompt: "Summarize my inbox",
+      });
+    });
+
     it("books the next local occurrence, claims the run, and starts the action", async () => {
       const fake = createFakeCtx();
       const { taskId } = seedDueTask(fake);

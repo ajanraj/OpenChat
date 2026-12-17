@@ -1,15 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { api } from "@/convex/_generated/api";
 import { initiateConnection } from "@/lib/composio-server";
 import { isConnectorType } from "@/lib/config/tools";
 import { createErrorResponse } from "@/lib/error-utils";
-import {
-  authMiddleware,
-  badRequest,
-  json,
-  notFound,
-} from "@/lib/middleware/auth";
+import { authMiddleware, badRequest, json } from "@/lib/middleware/auth";
 
 /** The app's own URL when VITE_APP_URL is unset. */
 const defaultAppUrl = () =>
@@ -23,17 +17,7 @@ export const Route = createFileRoute("/api/composio/connect")({
     handlers: {
       POST: async ({ context, request }) => {
         try {
-          const { client } = context;
-          const user = await client.query(api.users.getCurrentUser, {});
-          if (!user) {
-            return notFound("User not found");
-          }
-          if (user.isAnonymous === true) {
-            return json(
-              { error: "Sign in with Google to use connectors" },
-              { status: 403 }
-            );
-          }
+          const { user } = context;
 
           let body: unknown;
           try {
