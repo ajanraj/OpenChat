@@ -71,6 +71,7 @@ const mockUser = (user: MockUser | null, isLoading = false) => {
               ? {}
               : { activeProfileId: testId<"profiles">(user.activeProfileId) }),
           },
+    chatScope: null,
     isLoading,
     signOut: signedOutStub,
     updateUser: signedOutStub,

@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 		current: { activeProfile: undefined as { _id: string } | undefined, isProfilesLoading: false },
 	},
 	chatId: { current: null as string | null },
+	session: { current: "original" },
 	isQueryLoading: { current: false },
 	files: { current: [] as File[] },
 	clearFiles: vi.fn<() => void>(),
@@ -64,7 +65,6 @@ vi.mock("../dialog-auth", () => ({
 		open ? <div role="dialog" aria-label="Sign in to send" /> : null,
 }));
 vi.mock("@/components/ui/toast", () => ({ toast: vi.fn() }));
-vi.mock("@convex-dev/auth/react", () => ({ useAuthToken: () => "synthetic-v2-token" }));
 vi.mock("@convex-dev/react-query", () => ({ convexQuery: () => ({}) }));
 vi.mock("@tanstack/react-query", () => ({
 	useQuery: () => ({ data: undefined, isLoading: mocks.isQueryLoading.current }),
@@ -75,8 +75,8 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
 vi.mock("@/lib/chat-transport", () => ({
-	chatTransport: { sendMessages: mocks.sendMessages, reconnectToStream: async () => null },
-	setChatAuthToken: () => undefined,
+	createChatTransport: () => ({ sendMessages: mocks.sendMessages, reconnectToStream: async () => null }),
+	isChatSessionActive: (scope: string | null) => scope !== null && scope === currentScope(),
 }));
 vi.mock("@/providers/chat-session-provider", () => ({
 	useChatSession: () => ({
@@ -88,9 +88,14 @@ vi.mock("@/providers/chat-session-provider", () => ({
 vi.mock("@/providers/profile-provider", () => ({
 	useProfile: () => mocks.profile.current,
 }));
+const currentScope = () => {
+	const user = mocks.user.current.user;
+	return user && !user.isAnonymous ? `${user._id}:${mocks.session.current}` : null;
+};
 vi.mock("@/providers/user-provider", () => ({
 	useUser: () => ({
 		...mocks.user.current,
+		chatScope: currentScope(),
 		hasPremium: false,
 		hasApiKey: new Map(),
 		isApiKeysLoading: false,
@@ -145,6 +150,7 @@ describe("Chat first send", () => {
 		mocks.user.current = account;
 		mocks.profile.current = { activeProfile: undefined, isProfilesLoading: false };
 		mocks.chatId.current = null;
+		mocks.session.current = "original";
 		mocks.isQueryLoading.current = false;
 		mocks.files.current = [];
 		mocks.handleCreateChat.mockImplementation(async () => `chats:new-${++createdChats}`);
@@ -463,6 +469,20 @@ describe("Chat first send", () => {
 
 		// A different Google account visits the same chat on this browser
 		mocks.user.current = { user: { _id: "users:next", isAnonymous: false }, isLoading: false };
+		rerender(<Chat />);
+		expect(mocks.conversation.current).toEqual([]);
+	});
+
+	it("never reuses a chat instance when the same person returns with a new session", async () => {
+		mocks.chatId.current = "chats:before-reauth";
+		const { rerender } = render(<Chat />);
+		await act(async () => {
+			await mocks.chatInput.current?.onSendAction("old-session note", { enableSearch: false });
+		});
+		await waitFor(() => expect(mocks.conversation.current).toHaveLength(1));
+
+		rerender(<p>Settings</p>);
+		mocks.session.current = "reauthenticated";
 		rerender(<Chat />);
 		expect(mocks.conversation.current).toEqual([]);
 	});

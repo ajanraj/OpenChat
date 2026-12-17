@@ -1,6 +1,5 @@
 import { Chat as ChatInstance, useChat } from "@ai-sdk/react";
 import type { UIMessage } from "@ai-sdk/react";
-import { useAuthToken } from "@convex-dev/auth/react";
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useRouter, useSearch } from "@tanstack/react-router";
@@ -40,7 +39,7 @@ import { useChatValidation } from "@/hooks/use-chat-validation";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useFileHandling } from "@/hooks/use-file-handling";
 import { createChatErrorHandler } from "@/lib/chat-error-utils";
-import { chatTransport, setChatAuthToken } from "@/lib/chat-transport";
+import { createChatTransport, isChatSessionActive } from "@/lib/chat-transport";
 import { MODEL_DEFAULT } from "@/lib/config/constants";
 import { MODELS_MAP } from "@/lib/config/models";
 import { ReasoningEffortSchema, type ReasoningEffort } from "@/lib/config/schemas";
@@ -120,17 +119,16 @@ function cleanupChatInstance(chatId: string) {
 	chatRegistry.delete(chatId);
 }
 
-// The account whose conversations the registry holds. Instances keep messages in memory, so once
-// the account changes, the registry starts empty.
-let chatRegistryOwner: string | null = null;
+// Never reuse a registered chat after signing out, even into the same account.
+let chatRegistryScope: string | null = null;
 
-function scopeChatRegistry(userId: string | null) {
-	if (chatRegistryOwner !== userId) {
+function scopeChatRegistry(scope: string | null) {
+	if (chatRegistryScope !== scope) {
 		for (const key of [...chatRegistry.keys()]) {
 			cleanupChatInstance(key);
 		}
 	}
-	chatRegistryOwner = userId;
+	chatRegistryScope = scope;
 }
 
 function getChatIdentity(instance: ChatInstance<MessageWithExtras>) {
@@ -188,6 +186,7 @@ function useChatContentView() {
 	>;
 	const {
 		user,
+		chatScope,
 		hasPremium,
 		isLoading: isUserLoading,
 		hasApiKey,
@@ -500,8 +499,8 @@ function useChatContentView() {
 
 	// Chat creation and uploads can outlive a session change in another tab.
 	const stillOwnsRequest = useCallback(
-		() => isAuthenticated && chatRegistryOwner === user?._id,
-		[isAuthenticated, user?._id],
+		() => isChatSessionActive(chatScope),
+		[chatScope],
 	);
 
 	// Core message sending function. Resolves whether the message went out.
@@ -624,7 +623,7 @@ function useChatContentView() {
 				void router.navigate({ to: "/", replace: true });
 				return;
 			}
-			if (!validateModelAccess(modelId, user, hasPremium, hasApiKey, disabledModels)) {
+			if (!stillOwnsRequest() || !validateModelAccess(modelId, user, hasPremium, hasApiKey, disabledModels)) {
 				return;
 			}
 
@@ -694,7 +693,7 @@ function useChatContentView() {
 				dispatchUI({ type: "SET_DIALOG_AUTH", value: true });
 				return false;
 			}
-			if (!validateInput(inputMessage, files.length) || !checkRateLimits()) {
+			if (!stillOwnsRequest() || !validateInput(inputMessage, files.length) || !checkRateLimits()) {
 				return false;
 			}
 
@@ -1320,24 +1319,16 @@ function useChatContentView() {
 
 export default function Chat() {
 	const { chatId } = useChatSession();
-	const { user } = useUser();
-	const authToken = useAuthToken();
+	const { chatScope } = useUser();
 	const storeKey = chatId ?? DRAFT_CHAT_KEY;
-	const userId = isUserAuthenticated(user) ? user?._id ?? null : null;
-
-	// The shared transport reads the token per request, so instances never need recreating
-	useEffect(() => {
-		setChatAuthToken(userId ? authToken : null);
-		return () => setChatAuthToken(null);
-	}, [authToken, userId]);
 
 	const chatInstance = useMemo(() => {
 		// The registry is module state, shared by every request on the server, so SSR gets a
 		// throwaway instance
 		if (typeof window === "undefined") {
-			return new ChatInstance<MessageWithExtras>({ id: storeKey, transport: chatTransport });
+			return new ChatInstance<MessageWithExtras>({ id: storeKey, transport: createChatTransport(null) });
 		}
-		scopeChatRegistry(userId);
+		scopeChatRegistry(chatScope);
 		const existing = chatRegistry.get(storeKey);
 		if (existing) {
 			// Promote reused entry to most-recently-used position.
@@ -1347,13 +1338,13 @@ export default function Chat() {
 		}
 		const instance = new ChatInstance<MessageWithExtras>({
 			id: storeKey,
-			transport: chatTransport,
+			transport: createChatTransport(chatScope),
 			onError: createChatErrorHandler(),
 		});
 		chatRegistry.set(storeKey, instance);
 		evictOldestChats();
 		return instance;
-	}, [storeKey, userId]);
+	}, [storeKey, chatScope]);
 
 	const chatIdentity = useMemo(
 		() => getChatIdentity(chatInstance),

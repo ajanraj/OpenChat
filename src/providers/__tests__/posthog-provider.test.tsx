@@ -34,6 +34,7 @@ describe(CSPostHogProvider, () => {
         name: "Ada",
         preferredName: "Ada L",
       },
+      chatScope: null,
       isLoading: false,
       signOut: noop,
       updateUser: noop,

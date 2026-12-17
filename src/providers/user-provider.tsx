@@ -7,11 +7,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 
+import { setChatTransportSession } from "@/lib/chat-transport";
 import {
   getNextRateLimitReset,
   measureServerClockOffset,
@@ -41,6 +43,8 @@ interface UserContextType {
    * settled while isLoading: a confirmed session's user may still be on its way.
    */
   user: UserProfile | null;
+  /** Opaque account/session scope; the transport bearer is never in this context. */
+  chatScope: string | null;
   /** True while the session or the user's data is still loading. */
   isLoading: boolean;
   signOut: () => Promise<void>;
@@ -89,6 +93,30 @@ const getTokenSubject = (token: string | null): string | null => {
 /** Whether any of the loading flags is set. */
 const anyLoading = (flags: boolean[]): boolean => flags.includes(true);
 
+const useChatTransportScope = (
+  user: UserProfile | null,
+  sessionSubject: string | null,
+  authToken: string | null
+): string | null => {
+  const scope =
+    user === null || sessionSubject === null
+      ? null
+      : `${user._id}:${sessionSubject}`;
+
+  // Commit before children can run passive effects (e.g. a ?q= send), and
+  // keep this binding through chat-to-settings navigation.
+  useLayoutEffect(() => {
+    setChatTransportSession(
+      authToken === null || scope === null ? null : { scope, token: authToken }
+    );
+    return () => {
+      setChatTransportSession(null);
+    };
+  }, [authToken, scope]);
+
+  return scope;
+};
+
 export const UserProvider = ({
   children,
 }: {
@@ -97,7 +125,8 @@ export const UserProvider = ({
 }) => {
   const { signOut } = useAuthActions();
   const { isLoading: isAuthLoading, isAuthenticated } = useConvexAuth();
-  const sessionSubject = getTokenSubject(useAuthToken());
+  const authToken = useAuthToken();
+  const sessionSubject = getTokenSubject(authToken);
 
   const { data: cachedSession = null, isLoading: isUserLoading } =
     useTanStackQuery({
@@ -121,6 +150,8 @@ export const UserProvider = ({
     cachedSession.user.isAnonymous !== true
       ? cachedSession.user
       : null;
+
+  const chatScope = useChatTransportScope(user, sessionSubject, authToken);
 
   // A token that turns straight into another account's comes from another tab signing in to it.
   // Convex Auth doesn't hand that token to this tab's connection, which keeps answering as the
@@ -275,6 +306,7 @@ export const UserProvider = ({
   const contextValue = useMemo(
     () => ({
       user,
+      chatScope,
       isLoading: combinedLoading,
       signOut,
       updateUser,
@@ -294,6 +326,7 @@ export const UserProvider = ({
     }),
     [
       user,
+      chatScope,
       combinedLoading,
       signOut,
       updateUser,
