@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
 	isQueryLoading: { current: false },
 	files: { current: [] as File[] },
 	clearFiles: vi.fn<() => void>(),
+	restoreFiles: vi.fn<(files: readonly File[]) => void>(),
 	processFiles: vi.fn<() => Promise<FileUIPart[]>>(async () => []),
 	addFiles: vi.fn<(files: File[]) => void>(),
 	handleCreateChat:
@@ -116,6 +117,7 @@ vi.mock("@/hooks/use-file-handling", () => ({
 		addFiles: mocks.addFiles,
 		removeFile: vi.fn(),
 		clearFiles: mocks.clearFiles,
+		restoreFiles: mocks.restoreFiles,
 		processFiles: mocks.processFiles,
 		createOptimisticFiles: () => [],
 		hasFiles: mocks.files.current.length > 0,
@@ -384,12 +386,13 @@ describe("Chat first send", () => {
 
 		expect(sent).toBe(true);
 		expect(mocks.handleCreateChat).not.toHaveBeenCalled();
+		expect(mocks.restoreFiles).not.toHaveBeenCalled();
 		expect(mocks.sendMessages.mock.calls[0]?.[0]).toMatchObject({
 			messages: [{ role: "user", parts: [uploadedFile] }],
 		});
 	});
 
-	it("does not send an empty reply if every upload failed", async () => {
+	it("restores the failed file-only reply instead of sending an empty message", async () => {
 		mocks.chatId.current = "chats:failed-upload";
 		mocks.files.current = [new File(["notes"], "notes.txt")];
 		render(<Chat />);
@@ -400,6 +403,34 @@ describe("Chat first send", () => {
 
 		expect(sent).toBe(false);
 		expect(mocks.processFiles).toHaveBeenCalledOnce();
+		expect(mocks.restoreFiles).toHaveBeenCalledExactlyOnceWith(mocks.files.current);
+		expect(mocks.sendMessages).not.toHaveBeenCalled();
+	});
+
+	it.each(["chat", "account"] as const)("does not revive a failed reply after changing %s", async (scope) => {
+		const pending = Promise.withResolvers<FileUIPart[]>();
+		mocks.chatId.current = "chats:source";
+		mocks.files.current = [new File(["notes"], "notes.txt")];
+		mocks.processFiles.mockReturnValue(pending.promise);
+		const { rerender } = render(<Chat />);
+		let submission: Promise<boolean> | undefined;
+		act(() => {
+			submission = mocks.chatInput.current?.onSendAction("", { enableSearch: false });
+		});
+		expect(mocks.processFiles).toHaveBeenCalledOnce();
+
+		if (scope === "chat") {
+			mocks.chatId.current = "chats:different";
+		} else {
+			mocks.user.current = { user: { _id: "users:different", isAnonymous: false }, isLoading: false };
+		}
+		rerender(<Chat />);
+		await act(async () => {
+			pending.resolve([]);
+			await expect(submission).resolves.toBe(false);
+		});
+
+		expect(mocks.restoreFiles).not.toHaveBeenCalled();
 		expect(mocks.sendMessages).not.toHaveBeenCalled();
 	});
 

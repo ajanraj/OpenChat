@@ -119,15 +119,23 @@ describe("ChatInput with attachments", () => {
 	const files = [new File(["fixture"], "notes.txt")];
 
 	it("requires text alongside uploads when starting a new chat", () => {
-		const { button, textarea, onSendAction } = renderInput({
-			files,
+		const { button, textarea, onSendAction, update } = renderInput({
 			initialValue: "  ",
 			requiresText: true,
 		});
+		const liveStatus = screen.getByRole("status");
+		expect(liveStatus.textContent).toBe("");
+
+		update({ files, initialValue: "  ", requiresText: true });
+		expect(screen.getByRole("status")).toBe(liveStatus);
+		expect(liveStatus.textContent).toBe("Add a message to start this chat");
 		expect(button.disabled).toBe(true);
-		expect(textarea.placeholder).toBe("Add a message to start this chat");
 		fireEvent.click(button);
 		fireEvent.keyDown(textarea, { key: "Enter" });
+
+		fireEvent.change(textarea, { target: { value: "Please summarize the file" } });
+		expect(liveStatus.textContent).toBe("");
+		expect(button.disabled).toBe(false);
 		expect(onSendAction).not.toHaveBeenCalled();
 	});
 
@@ -141,8 +149,28 @@ describe("ChatInput with attachments", () => {
 });
 
 describe("ChatInput while saved settings load", () => {
+	it("announces loading before the text requirement", () => {
+		const files = [new File(["fixture"], "notes.txt")];
+		const { textarea, update } = renderInput({
+			isSettingsLoading: true,
+			initialValue: "",
+			requiresText: true,
+			files,
+		});
+		fireEvent.keyDown(textarea, { key: "Enter" });
+		expect(screen.getByRole("status").textContent).toBe("Loading your settings…");
+		update({ initialValue: "", requiresText: true, files });
+		expect(screen.getByRole("status").textContent).toBe("Add a message to start this chat");
+	});
+
 	it("retains the chat-start spinner when settings are loading too", () => {
-		const { button } = renderInput({ isStartingChat: true, isSettingsLoading: true });
+		const { button } = renderInput({
+			isStartingChat: true,
+			isSettingsLoading: true,
+			initialValue: "",
+			requiresText: true,
+			files: [new File(["fixture"], "notes.txt")],
+		});
 		expect(button.disabled).toBe(true);
 		expect(button.getAttribute("aria-busy")).toBe("true");
 		expect(button.querySelector(".animate-spin")).not.toBeNull();

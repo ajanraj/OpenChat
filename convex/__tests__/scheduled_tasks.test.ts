@@ -356,8 +356,12 @@ describe("scheduled task run lifecycle", () => {
     it("pauses a retained guest's task without claiming, rescheduling, or dropping data", async () => {
       const fake = createFakeCtx();
       fake.ctx.db.patch("users", USER_ID, { isAnonymous: true });
-      const { taskId } = seedDueTask(fake);
+      const { taskId, jobId } = seedDueTask(fake);
+      expect(fake.find(taskId)?.scheduledFunctionId).toBe(jobId);
+
       await call(startScheduledRun, fake.ctx, { taskId });
+
+      expect(fake.find(taskId)).not.toHaveProperty("scheduledFunctionId");
       expect({
         action: pendingJobs(fake, ACTION).length,
         next: pendingJobs(fake, RUN).length,

@@ -120,7 +120,7 @@ export function ChatInput({
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
 	const isEmpty = value.trim() === "";
-	const needsText = requiresText && files.length > 0 && isEmpty;
+	const needsText = isUserAuthenticated && requiresText && files.length > 0 && isEmpty;
 	const canSend = !isUserAuthenticated || !isEmpty || (!requiresText && files.length > 0);
 	const handleValueChange = useCallback((nextValue: string) => {
 		setDraftValue(nextValue);
@@ -319,7 +319,7 @@ export function ChatInput({
 	} else if (isSettingsLoading) {
 		placeholder = isUserAuthenticated ? "Loading your settings…" : "Checking your session…";
 		tooltipText = placeholder;
-	} else if (isUserAuthenticated && needsText) {
+	} else if (needsText) {
 		placeholder = "Add a message to start this chat";
 		tooltipText = placeholder;
 	}
@@ -328,6 +328,8 @@ export function ChatInput({
 	if (isStartPending) {
 		holdStatus = "Starting your chat…";
 	} else if (settingsWait === "waiting") {
+		holdStatus = placeholder;
+	} else if (!isSettingsLoading && !isRequestActive && needsText) {
 		holdStatus = placeholder;
 	} else if (settingsWait === "ready") {
 		holdStatus = isUserAuthenticated ? "Ready to send." : "Sign in to send.";

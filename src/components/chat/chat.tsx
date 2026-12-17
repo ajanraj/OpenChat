@@ -216,6 +216,7 @@ function useChatContentView() {
 		addFiles,
 		removeFile,
 		clearFiles,
+		restoreFiles,
 		processFiles,
 		createOptimisticFiles,
 		hasFiles,
@@ -487,6 +488,16 @@ function useChatContentView() {
 		});
 	}, [chatId, messagesFromDB, status, setMessages, isDeleting]);
 
+	// This composer is keyed to the account-scoped chat instance. Only this
+	// mounted composer can get back its files; route switches get fresh state.
+	const canRestoreFiles = useRef(false);
+	useEffect(() => {
+		canRestoreFiles.current = true;
+		return () => {
+			canRestoreFiles.current = false;
+		};
+	}, []);
+
 	// Chat creation and uploads can outlive a session change in another tab.
 	const stillOwnsRequest = useCallback(
 		() => isAuthenticated && chatRegistryOwner === user?._id,
@@ -714,13 +725,19 @@ function useChatContentView() {
 				}
 
 				clearFiles();
-				return sendMessageHelper(inputMessage, currentChatId, opts?.body);
+				const sent = await sendMessageHelper(inputMessage, currentChatId, opts?.body);
+				// There's no text for the input to give back when every attachment
+				// failed. Restore this file-only reply only to its original composer.
+				if (!sent && chatId && !inputMessage.trim() && canRestoreFiles.current && stillOwnsRequest()) {
+					restoreFiles(files);
+				}
+				return sent;
 			};
 
 			return isNewChat ? runChatStart(send) : send();
 		},
 		[
-			files.length,
+			files,
 			checkRateLimits,
 			isAuthenticated,
 			isSettingsLoading,
@@ -734,6 +751,7 @@ function useChatContentView() {
 			personaId,
 			activeProfile?._id,
 			clearFiles,
+			restoreFiles,
 			sendMessageHelper,
 			router,
 		],
