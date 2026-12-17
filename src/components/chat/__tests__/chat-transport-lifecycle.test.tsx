@@ -95,7 +95,12 @@ const SettingsProbe = () => {
 	return <p>Settings {user?._id ?? "signed-out"}</p>;
 };
 
+let nextFixtureChat = 0;
+
 async function startPendingUpload() {
+	// Chat instances survive navigation in the real app; don't reuse one between tests.
+	nextFixtureChat += 1;
+	const chatId = `fixture-${nextFixtureChat}`;
 	const pending = Promise.withResolvers<FileUIPart[]>();
 	mocks.processFiles.mockReturnValueOnce(pending.promise);
 	const request = vi.fn<typeof fetch>(async () => new Response("", {
@@ -132,7 +137,7 @@ async function startPendingUpload() {
 	const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: SettingsProbe });
 	const router = createRouter({
 		routeTree: root.addChildren([chat, settings]),
-		history: createMemoryHistory({ initialEntries: ["/c/fixture"] }),
+		history: createMemoryHistory({ initialEntries: [`/c/${chatId}`] }),
 	});
 	await router.load();
 	render(<RouterProvider router={router} />);
@@ -143,7 +148,7 @@ async function startPendingUpload() {
 	await act(async () => { await router.navigate({ to: "/settings" }); });
 	expect(screen.queryByRole("button", { name: "Send fixture attachment" })).toBeNull();
 	await screen.findByText("Settings users:original");
-	return { pending, request, queries };
+	return { pending, request, queries, chatId };
 }
 
 describe("File reply outliving its chat route", () => {
@@ -163,13 +168,14 @@ describe("File reply outliving its chat route", () => {
 	});
 
 	it.each(["initial", "rotated"])("uses the still-live (%s token) session when the upload finishes on Settings", async (version) => {
-		const { pending, request, queries } = await startPendingUpload();
+		const { pending, request, queries, chatId } = await startPendingUpload();
 		act(() => { setFixtureSession(originalSubject, version); });
 		await act(async () => {
 			pending.resolve([filePart]);
 			await expect(mocks.submitted.current).resolves.toBe(true);
 		});
 		expect(request).toHaveBeenCalledOnce();
+		expect(request.mock.calls[0]?.[1]?.body).toContain(`"chatId":"${chatId}"`);
 		const headers = new Headers(request.mock.calls[0]?.[1]?.headers);
 		expect(headers.get("Authorization") === `Bearer ${getToken(originalSubject, version)}`).toBe(true);
 		expect(mocks.restoreFiles).not.toHaveBeenCalled();
