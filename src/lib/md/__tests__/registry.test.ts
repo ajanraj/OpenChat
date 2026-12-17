@@ -16,9 +16,9 @@ describe(renderMarkdownPage, () => {
 
     expect(page.markdown).toMatch(/^# Privacy Policy\n\n> \S/u);
     expect(page.markdown).toContain(`Canonical: ${APP_BASE_URL}/privacy`);
-    expect(page.markdown).toContain("Last updated: 2026-11-05");
+    expect(page.markdown).toContain("Last updated: 2026-12-17");
     expect(page.markdown).toContain("## 14. Contact Us");
-    expect(page.lastModified).toBe("2026-11-05");
+    expect(page.lastModified).toBe("2026-12-17");
   });
 
   // A malformed "Last Updated" line drops the date instead of failing the page, so catch it here.

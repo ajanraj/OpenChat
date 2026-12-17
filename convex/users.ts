@@ -272,8 +272,8 @@ export const getRateLimitStatus = query({
  * go right away, so nobody can sign back in to it. The background purge (purgeDeletedUserData)
  * first deletes retained legacy sessions, including their refresh tokens. Open checkouts,
  * subscriptions that can still bill and Composio connected accounts are revoked
- * (account_deletion.revokeDeletedUserAccess). Stripe billing records are kept. Calling it again
- * after the user is gone is a no-op.
+ * (account_deletion.revokeDeletedUserAccess). Stripe billing records are kept. Requests with
+ * a revoked or missing session are rejected, so retries cannot enqueue another deletion.
  */
 export const deleteAccount = mutation({
   args: {},
@@ -283,10 +283,6 @@ export const deleteAccount = mutation({
     if (!userId) {
       throw new ConvexError(ERROR_CODES.NOT_AUTHENTICATED);
     }
-    if (!(await ctx.db.get("users", userId))) {
-      return null;
-    }
-
     await deleteV2AuthData(ctx, userId);
     await deleteAuthAccounts(ctx, userId);
     await ctx.db.delete("users", userId);

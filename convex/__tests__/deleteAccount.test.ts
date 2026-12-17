@@ -131,19 +131,12 @@ describe("account deletion", () => {
   describe("deleteAccount mutation", () => {
     it("requires a signed-in user", async () => {
       authUser.mockResolvedValue(null);
-      const ctx = createFakeCtx(createFakeDb());
+      const db = createFakeDb();
+      const ctx = createFakeCtx(db);
 
       await expect(asHandler(deleteAccount)(ctx, {})).rejects.toStrictEqual(
         new ConvexError(ERROR_CODES.NOT_AUTHENTICATED)
       );
-    });
-
-    it("is a no-op once the user is gone", async () => {
-      authUser.mockResolvedValue(toUserId("users:gone"));
-      const db = createFakeDb();
-      const ctx = createFakeCtx(db);
-
-      await expect(asHandler(deleteAccount)(ctx, {})).resolves.toBeNull();
       expect(db.stats.writes).toBe(0);
       expect(mocks.deleteV2AuthData).not.toHaveBeenCalled();
       expect(ctx.scheduler.runAfter).not.toHaveBeenCalled();

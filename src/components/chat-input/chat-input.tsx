@@ -36,6 +36,8 @@ type ChatInputProps = {
 	 * persona) are still loading: sends wait so the message uses them. Typing doesn't wait.
 	 */
 	isSettingsLoading?: boolean;
+	/** A new chat needs a text prompt; an existing chat also accepts attachment-only replies. */
+	requiresText?: boolean;
 	stop: () => void;
 	/** Resolves whether the message went out; if it didn't, the input gives the text back. */
 	onSendAction: (message: string, options: { enableSearch: boolean }) => Promise<boolean>;
@@ -74,6 +76,7 @@ export function ChatInput({
 	status,
 	isStartingChat = false,
 	isSettingsLoading = false,
+	requiresText = false,
 	stop,
 	onSendAction,
 	files,
@@ -117,6 +120,8 @@ export function ChatInput({
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
 	const isEmpty = value.trim() === "";
+	const needsText = requiresText && files.length > 0 && isEmpty;
+	const canSend = !isUserAuthenticated || !isEmpty || (!requiresText && files.length > 0);
 	const handleValueChange = useCallback((nextValue: string) => {
 		setDraftValue(nextValue);
 	}, []);
@@ -124,6 +129,7 @@ export function ChatInput({
 	// Clears the input at once. A message that didn't go out (e.g. sign-in required) comes
 	// back, ahead of anything typed while it was on its way
 	const send = useCallback(() => {
+		if (!canSend) return;
 		const message = value;
 		setDraftValue("");
 		void onSendAction(message, { enableSearch: searchEnabled }).then((sent) => {
@@ -131,7 +137,7 @@ export function ChatInput({
 				setDraftValue((current) => restoreAheadOf(current, message));
 			}
 		});
-	}, [onSendAction, searchEnabled, value]);
+	}, [canSend, onSendAction, searchEnabled, value]);
 
 	// Enter while saved settings load sends nothing, so the status says why, then that sending works
 	// once they arrive; that lasts until the next hold or request, so it is never stale or repeated
@@ -165,11 +171,6 @@ export function ChatInput({
 			return;
 		}
 		if (isSendHeld) {
-			return;
-		}
-
-		if (isUserAuthenticated && !value.trim()) {
-			// The signed-out button opens sign-in even when the composer is empty.
 			return;
 		}
 
@@ -312,11 +313,15 @@ export function ChatInput({
 	if (isRequestActive) {
 		tooltipText = "Stop";
 		sendIcon = <Stop className="size-4" />;
+	} else if (isStartPending) {
+		tooltipText = "Starting your chat…";
+		sendIcon = <SpinnerGapIcon aria-hidden="true" className="size-4 animate-spin" />;
 	} else if (isSettingsLoading) {
 		placeholder = isUserAuthenticated ? "Loading your settings…" : "Checking your session…";
 		tooltipText = placeholder;
-	} else if (isStartPending) {
-		sendIcon = <SpinnerGapIcon className="size-4 animate-spin" />;
+	} else if (isUserAuthenticated && needsText) {
+		placeholder = "Add a message to start this chat";
+		tooltipText = placeholder;
 	}
 	// Announced to screen readers: why a send is waiting, and when it no longer is
 	let holdStatus = "";
@@ -402,10 +407,7 @@ export function ChatInput({
 								aria-busy={isStartPending}
 								aria-label={isRequestActive ? "Stop" : sendLabel}
 								className="origin-right scale-90 transform rounded-full transition-all duration-300 ease-out sm:scale-100"
-								disabled={
-									!isRequestActive &&
-									(isSendHeld || (isUserAuthenticated && !value.trim() && files.length === 0))
-								}
+								disabled={!isRequestActive && (isSendHeld || !canSend)}
 								onClick={handleMainClick}
 								size="sm"
 								type="button"

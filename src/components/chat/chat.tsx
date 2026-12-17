@@ -556,15 +556,16 @@ function useChatContentView() {
 				}
 			}
 
-			if (!stillOwnsRequest()) {
+			const messageParts = [
+				...(inputMessage.trim() ? [{ type: "text" as const, text: inputMessage }] : []),
+				...(attachments ?? []),
+			];
+			// A file-only reply has nothing to send if every upload failed.
+			if (!stillOwnsRequest() || messageParts.length === 0) {
 				return false;
 			}
 
 			// Send message with AI SDK
-			const messageParts = [
-				{ type: "text" as const, text: inputMessage },
-				...(attachments || []),
-			];
 			try {
 				await sendMessage({ parts: messageParts, role: "user" }, { body });
 			} catch {
@@ -691,7 +692,7 @@ function useChatContentView() {
 				let currentChatId = chatId;
 
 				// Create chat if needed
-				if (isNewChat && inputMessage) {
+				if (isNewChat && inputMessage.trim()) {
 					currentChatId = await handleCreateChat(
 						inputMessage,
 						selectedModel,
@@ -1277,6 +1278,7 @@ function useChatContentView() {
 					stop={stop}
 					isReasoningModel={supportsReasoningEffort(selectedModel)}
 					isUserAuthenticated={isAuthenticated}
+					requiresText={!chatId}
 					onFileRemoveAction={removeFile}
 					onFileUploadAction={(incoming) => {
 						if (isAuthenticated) addFiles(incoming);

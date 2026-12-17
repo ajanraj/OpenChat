@@ -1,3 +1,4 @@
+import type { FileUIPart } from "ai";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Chat from "../chat";
@@ -29,7 +30,7 @@ const mocks = vi.hoisted(() => ({
 	isQueryLoading: { current: false },
 	files: { current: [] as File[] },
 	clearFiles: vi.fn<() => void>(),
-	processFiles: vi.fn<() => Promise<never[]>>(async () => []),
+	processFiles: vi.fn<() => Promise<FileUIPart[]>>(async () => []),
 	addFiles: vi.fn<(files: File[]) => void>(),
 	handleCreateChat:
 		vi.fn<
@@ -350,19 +351,56 @@ describe("Chat first send", () => {
 		});
 	});
 
-	it("keeps a signed-in user's attachments when a new chat has no text to start from", async () => {
+	it.each(["", "  "])("keeps a signed-in member’s attachments when a new chat has no prompt (%j)", async (prompt) => {
 		mocks.user.current = { user: { _id: "users:1", isAnonymous: false }, isLoading: false };
 		mocks.files.current = [new File(["notes"], "notes.txt")];
 		render(<Chat />);
 
 		let result: boolean | undefined;
 		await act(async () => {
-			result = await mocks.chatInput.current?.onSendAction("", { enableSearch: false });
+			result = await mocks.chatInput.current?.onSendAction(prompt, { enableSearch: false });
 		});
 
 		expect(result).toBe(false);
 		expect(mocks.handleCreateChat).not.toHaveBeenCalled();
 		expect(mocks.clearFiles).not.toHaveBeenCalled();
+	});
+
+	it("sends a file-only reply in an existing chat without an empty text part", async () => {
+		const uploadedFile: FileUIPart = {
+			type: "file",
+			mediaType: "text/plain",
+			filename: "notes.txt",
+			url: "https://files.example.invalid/notes.txt",
+		};
+		mocks.chatId.current = "chats:with-upload";
+		mocks.files.current = [new File(["notes"], "notes.txt")];
+		mocks.processFiles.mockResolvedValue([uploadedFile]);
+		render(<Chat />);
+		let sent: boolean | undefined;
+		await act(async () => {
+			sent = await mocks.chatInput.current?.onSendAction("", { enableSearch: false });
+		});
+
+		expect(sent).toBe(true);
+		expect(mocks.handleCreateChat).not.toHaveBeenCalled();
+		expect(mocks.sendMessages.mock.calls[0]?.[0]).toMatchObject({
+			messages: [{ role: "user", parts: [uploadedFile] }],
+		});
+	});
+
+	it("does not send an empty reply if every upload failed", async () => {
+		mocks.chatId.current = "chats:failed-upload";
+		mocks.files.current = [new File(["notes"], "notes.txt")];
+		render(<Chat />);
+		let sent: boolean | undefined;
+		await act(async () => {
+			sent = await mocks.chatInput.current?.onSendAction("", { enableSearch: false });
+		});
+
+		expect(sent).toBe(false);
+		expect(mocks.processFiles).toHaveBeenCalledOnce();
+		expect(mocks.sendMessages).not.toHaveBeenCalled();
 	});
 
 	it("hands a ?q= link's query back when its attachments can't be processed", async () => {

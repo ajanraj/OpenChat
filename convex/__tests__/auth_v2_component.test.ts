@@ -9,10 +9,11 @@ import {
   mutationGeneric,
 } from "convex/server";
 import type { FunctionReference } from "convex/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { ERROR_CODES } from "../../src/lib/error-codes";
 import { api, components } from "../_generated/api";
 import {
   googleV2AllowedOrigins,
@@ -74,6 +75,20 @@ const jwtClaims = z.object({
   iat: z.number(),
   exp: z.number(),
 });
+
+const deletionOutcome = async (request: Promise<null>) => {
+  try {
+    return await request;
+  } catch (error) {
+    if (
+      error instanceof ConvexError &&
+      error.data === ERROR_CODES.NOT_AUTHENTICATED
+    ) {
+      return ERROR_CODES.NOT_AUTHENTICATED;
+    }
+    throw error;
+  }
+};
 
 describe("the installed v2 auth component", () => {
   beforeEach(() => {
@@ -245,6 +260,7 @@ describe("the installed v2 auth component", () => {
         t.mutation(api.auth_v2.refreshSession, {
           refreshToken: rotated.tokens.refreshToken,
         }),
+        deletionOutcome(authenticated.mutation(api.users.deleteAccount, {})),
       ])
     ).resolves.toStrictEqual([
       null,
@@ -252,6 +268,7 @@ describe("the installed v2 auth component", () => {
       null,
       null,
       { kind: "noSession" },
+      ERROR_CODES.NOT_AUTHENTICATED,
     ]);
   });
 
@@ -281,12 +298,13 @@ describe("the installed v2 auth component", () => {
         return await Promise.all([
           session.query(api.users.getCurrentUser, {}),
           session.query(api.auth_v2.isAuthenticated, {}),
+          deletionOutcome(session.mutation(api.users.deleteAccount, {})),
         ]);
       })
     );
     expect(results).toStrictEqual([
-      [null, false],
-      [null, false],
+      [null, false, ERROR_CODES.NOT_AUTHENTICATED],
+      [null, false, ERROR_CODES.NOT_AUTHENTICATED],
     ]);
   });
 });

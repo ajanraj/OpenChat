@@ -31,6 +31,7 @@ export function DialogAuth({ open, setOpenAction }: DialogAuthProps) {
 						{error}
 					</div>
 				) : null}
+				<output className="sr-only">{isConnecting ? "Connecting to Google…" : ""}</output>
 				<DialogFooter className="mt-6 sm:justify-center">
 					<Button
 						className="w-full text-base"

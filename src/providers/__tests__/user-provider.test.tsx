@@ -18,7 +18,8 @@ type CachedAnswer =
   | null
   | RateLimitState
   | boolean
-  | { _id: string; provider: string }[];
+  | { _id: string; provider: string }[]
+  | { _id: string; type: string }[];
 
 const mocks = vi.hoisted(() => ({
   auth: { current: { isLoading: false, isAuthenticated: false } },
@@ -162,11 +163,50 @@ describe("UserProvider loading", () => {
     mocks.session.current = "sessions:1";
     answerSession({ _id: "users:1", isAnonymous: true });
     answer("users:userHasPremium", true);
+    answer("users:getRateLimitStatus", {
+      isPremium: false,
+      daily: null,
+      monthly: {
+        value: 1,
+        ts: Date.now(),
+        rate: 5,
+        capacity: 5,
+        period: 86_400_000,
+      },
+      premium: null,
+    });
+    answer("api_keys:getApiKeys", [
+      { _id: "user_api_keys:old", provider: "openai" },
+    ]);
+    answer("connectors:listUserConnectors", [
+      { _id: "connectors:old", type: "github" },
+    ]);
 
     const { result } = renderUser();
+    const {
+      user,
+      hasPremium,
+      rateLimitStatus,
+      apiKeys,
+      hasOpenAI,
+      connectors,
+    } = result.current;
 
-    expect(result.current.user).toBeNull();
-    expect(result.current.hasPremium).toBeFalsy();
+    expect({
+      user,
+      hasPremium,
+      rateLimitStatus,
+      apiKeys,
+      hasOpenAI,
+      connectors,
+    }).toStrictEqual({
+      user: null,
+      hasPremium: false,
+      rateLimitStatus: undefined,
+      apiKeys: [],
+      hasOpenAI: false,
+      connectors: [],
+    });
   });
 
   it("waits on a confirmed session's user however long it takes, and never signs it out", () => {

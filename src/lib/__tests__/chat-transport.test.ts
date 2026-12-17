@@ -1,6 +1,15 @@
+import { Chat } from "@ai-sdk/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { toast } from "@/components/ui/toast";
+
+import { createChatErrorHandler } from "../chat-error-utils";
 import { chatTransport, setChatAuthToken } from "../chat-transport";
+import { ERROR_CODES, getErrorMessage } from "../error-codes";
+
+vi.mock(import("@/components/ui/toast"), () => ({
+  toast: vi.fn<typeof toast>(),
+}));
 
 const fetchMock = vi.fn<
   (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>
@@ -28,6 +37,7 @@ const sendAndReadAuthorization = async () => {
 describe("chatTransport (DefaultChatTransport)", () => {
   afterEach(() => {
     setChatAuthToken(null);
+    vi.clearAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -46,12 +56,22 @@ describe("chatTransport (DefaultChatTransport)", () => {
   });
 
   it.each([null, ""])(
-    "does not contact the server when the token is %s",
+    "shows sign-in rather than contacting the server when the token is %s",
     async (token) => {
       vi.stubGlobal("fetch", fetchMock);
       setChatAuthToken(token);
-      await expect(sendAndReadAuthorization()).rejects.toThrow("Sign in");
+      const chat = new Chat({
+        transport: chatTransport,
+        onError: createChatErrorHandler(),
+      });
+      await chat.sendMessage({ text: "Synthetic local draft" });
+
+      expect(chat.error).toMatchObject({ data: ERROR_CODES.NOT_AUTHENTICATED });
       expect(fetchMock).not.toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledExactlyOnceWith({
+        title: getErrorMessage(ERROR_CODES.NOT_AUTHENTICATED),
+        status: "error",
+      });
     }
   );
 });

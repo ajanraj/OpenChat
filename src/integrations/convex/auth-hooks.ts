@@ -2,7 +2,7 @@ import {
   useOauth,
   useSignInWithGoogle,
 } from "@convex-dev/auth/methods/google/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api } from "@/convex/_generated/api";
 
@@ -26,9 +26,24 @@ export const useGoogleSignIn = () => {
   const [isConnecting, setIsConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Back can restore this exact document after redirecting to Google, with
+  // React's state intact. Only reset for a restored page, not an initial load.
+  useEffect(() => {
+    const resetOnRestore = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setIsConnecting(false);
+      }
+    };
+    window.addEventListener("pageshow", resetOnRestore);
+    return () => {
+      window.removeEventListener("pageshow", resetOnRestore);
+    };
+  }, []);
+
   const start = async () => {
     setIsConnecting(true);
     setError(null);
+    let failure: "no_redirect" | "exception" = "no_redirect";
     try {
       const result = await signIn({
         redirectTo: new URL("/auth", window.location.origin).href,
@@ -37,8 +52,11 @@ export const useGoogleSignIn = () => {
         return;
       }
     } catch {
-      // A rejected start and a resolved SDK error both leave the user here.
+      failure = "exception";
     }
+    // This is deliberately fixed text and an allowlisted stage only. SDK
+    // results and exceptions can contain the provider URL or private values.
+    console.warn("Google sign-in did not start.", failure);
     setIsConnecting(false);
     setError(startError);
   };

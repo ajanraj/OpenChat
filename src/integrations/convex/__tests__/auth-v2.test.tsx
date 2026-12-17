@@ -1,5 +1,6 @@
 import { useAuthToken } from "@convex-dev/auth/react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -81,6 +82,7 @@ describe("Google sign-in entry points", () => {
   });
 
   it("passes only the clean Google return path and allows retry on failed start", async () => {
+    vi.spyOn(console, "warn").mockImplementation(noop);
     window.history.replaceState({}, "", "/?model=test&q=private");
     const request = vi
       .spyOn(client, "mutation")
@@ -103,6 +105,74 @@ describe("Google sign-in entry points", () => {
     expect(getFunctionName(fn)).toBe("auth_v2:startSignInWithGoogle");
     expect(args).toStrictEqual({
       redirectTo: new URL("/auth", window.location.origin).href,
+    });
+  });
+
+  it("reports only a fixed diagnostic when Google start fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(noop);
+    vi.spyOn(client, "mutation").mockRejectedValue(
+      new Error("synthetic private OAuth payload, tokens and URLs")
+    );
+    render(<DialogAuth open setOpenAction={noop} />, { wrapper: Wrapper });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Continue with Google/u })
+    );
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toBe(
+      "Couldn't start Google sign-in. Please try again."
+    );
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "Google sign-in did not start.",
+      "no_redirect"
+    );
+  });
+
+  it("announces pending Google sign-in and allows retry on return from the page cache", async () => {
+    const pending = Promise.withResolvers<{
+      redirect: string;
+      state: string;
+    }>();
+    vi.spyOn(client, "mutation").mockReturnValueOnce(pending.promise);
+    render(<DialogAuth open setOpenAction={noop} />, { wrapper: Wrapper });
+    const announcement = screen.getByRole("status");
+    const button = screen.getByRole("button", {
+      name: /Continue with Google/u,
+    });
+    expect(announcement.textContent).toBe("");
+
+    fireEvent.click(button);
+    expect({
+      announcement: screen.getByRole("status"),
+      message: announcement.textContent,
+      disabled: button.hasAttribute("disabled"),
+    }).toStrictEqual({
+      announcement,
+      message: "Connecting to Google…",
+      disabled: true,
+    });
+
+    // Simulate a provider redirect without leaving the in-memory test document.
+    await act(async () => {
+      pending.resolve({
+        redirect: new URL("#fixture", window.location.href).href,
+        state: "synthetic",
+      });
+      await pending.promise;
+    });
+    fireEvent(
+      window,
+      new PageTransitionEvent("pageshow", { persisted: false })
+    );
+    expect(button.hasAttribute("disabled")).toBeTruthy();
+
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    expect({
+      message: announcement.textContent,
+      disabled: button.hasAttribute("disabled"),
+    }).toStrictEqual({
+      message: "",
+      disabled: false,
     });
   });
 

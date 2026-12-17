@@ -1,4 +1,4 @@
-**Last Updated:** November 5, 2026\
+**Last Updated:** December 17, 2026\
 **Effective Date:** November 5, 2026
 
 At OS Chat, we're committed to protecting your privacy. This policy explains how we collect, use, and protect your information when you use our AI application.

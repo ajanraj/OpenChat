@@ -269,6 +269,17 @@ describe("onInvoicePaid mutation", () => {
     ]);
   });
 
+  it("does not reset credits or record an invoice reset for a retained guest", async () => {
+    rateLimiterReset.mockClear();
+    const db = fakeDb({ _id: USER_ID, isAnonymous: true });
+    await handler(
+      { db },
+      { userId: USER_ID, stripeInvoiceId: "in_guest_fixture" }
+    );
+    expect(rateLimiterReset).not.toHaveBeenCalled();
+    expect(db.rows).toStrictEqual([]);
+  });
+
   it("fails (so Stripe redelivers) when a credit reset fails", async () => {
     rateLimiterReset.mockClear();
     rateLimiterReset.mockRejectedValueOnce(

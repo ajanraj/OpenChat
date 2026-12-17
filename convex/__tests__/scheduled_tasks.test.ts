@@ -353,7 +353,7 @@ describe("scheduled task run lifecycle", () => {
   });
 
   describe("startScheduledRun internal mutation", () => {
-    it("does not claim or reschedule a previously stored guest's task", async () => {
+    it("pauses a retained guest's task without claiming, rescheduling, or dropping data", async () => {
       const fake = createFakeCtx();
       fake.ctx.db.patch("users", USER_ID, { isAnonymous: true });
       const { taskId } = seedDueTask(fake);
@@ -363,7 +363,16 @@ describe("scheduled task run lifecycle", () => {
         next: pendingJobs(fake, RUN).length,
         history: fake.rows("task_history").length,
         task: fake.find(taskId)?.status,
-      }).toStrictEqual({ action: 0, next: 0, history: 0, task: "active" });
+        nextExecution: fake.find(taskId)?.nextExecution,
+        prompt: fake.find(taskId)?.prompt,
+      }).toStrictEqual({
+        action: 0,
+        next: 0,
+        history: 0,
+        task: "paused",
+        nextExecution: undefined,
+        prompt: "Summarize my inbox",
+      });
     });
 
     it("books the next local occurrence, claims the run, and starts the action", async () => {

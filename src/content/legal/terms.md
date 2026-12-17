@@ -1,4 +1,4 @@
-**Last Updated:** November 5, 2026
+**Last Updated:** December 17, 2026
 
 ## 1. Introduction
 

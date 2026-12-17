@@ -1,4 +1,4 @@
-**Last Updated:** November 5, 2026
+**Last Updated:** December 17, 2026
 
 At OS Chat, we take security seriously. This policy outlines how we protect your data and maintain the security of our AI application.
 

@@ -13,6 +13,8 @@ vi.mock("../select-reasoning-effort", () => ({ SelectReasoningEffort: () => null
 
 type InputState = {
 	isUserAuthenticated?: boolean;
+	requiresText?: boolean;
+	files?: File[];
 	status?: ChatStatus;
 	isStartingChat?: boolean;
 	isSettingsLoading?: boolean;
@@ -27,12 +29,14 @@ function renderInput(initial: InputState) {
 	const input = ({
 		status = "ready",
 		isUserAuthenticated = true,
+		requiresText = false,
+		files = [],
 		isStartingChat = false,
 		isSettingsLoading = false,
 		initialValue = "hello",
 	}: InputState) => (
 		<ChatInput
-			files={[]}
+			files={files}
 			initialValue={initialValue}
 			isReasoningModel={false}
 			isSettingsLoading={isSettingsLoading}
@@ -46,6 +50,7 @@ function renderInput(initial: InputState) {
 			onSendAction={onSendAction}
 			onSuggestionAction={vi.fn()}
 			reasoningEffort="none"
+			requiresText={requiresText}
 			selectedModel="gpt-5.4-nano"
 			status={status}
 			stop={stop}
@@ -110,7 +115,40 @@ describe("ChatInput while a new chat starts", () => {
 	});
 });
 
+describe("ChatInput with attachments", () => {
+	const files = [new File(["fixture"], "notes.txt")];
+
+	it("requires text alongside uploads when starting a new chat", () => {
+		const { button, textarea, onSendAction } = renderInput({
+			files,
+			initialValue: "  ",
+			requiresText: true,
+		});
+		expect(button.disabled).toBe(true);
+		expect(textarea.placeholder).toBe("Add a message to start this chat");
+		fireEvent.click(button);
+		fireEvent.keyDown(textarea, { key: "Enter" });
+		expect(onSendAction).not.toHaveBeenCalled();
+	});
+
+	it.each(["click", "Enter"] as const)("sends attachment-only messages by %s in an existing chat", (trigger) => {
+		const { button, textarea, onSendAction } = renderInput({ files, initialValue: "" });
+		expect(button.disabled).toBe(false);
+		if (trigger === "click") fireEvent.click(button);
+		else fireEvent.keyDown(textarea, { key: "Enter" });
+		expect(onSendAction).toHaveBeenCalledExactlyOnceWith("", { enableSearch: false });
+	});
+});
+
 describe("ChatInput while saved settings load", () => {
+	it("retains the chat-start spinner when settings are loading too", () => {
+		const { button } = renderInput({ isStartingChat: true, isSettingsLoading: true });
+		expect(button.disabled).toBe(true);
+		expect(button.getAttribute("aria-busy")).toBe("true");
+		expect(button.querySelector(".animate-spin")).not.toBeNull();
+		expect(screen.getByRole("status").textContent).toBe("Starting your chat…");
+	});
+
 	it("keeps typing open and holds the message until the settings arrive", () => {
 		const { button, textarea, onSendAction, update } = renderInput({ isSettingsLoading: true });
 

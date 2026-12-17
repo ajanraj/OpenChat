@@ -1,5 +1,7 @@
 import { DefaultChatTransport } from "ai";
+import { ConvexError } from "convex/values";
 
+import { ERROR_CODES } from "./error-codes";
 import { API_ROUTE_CHAT } from "./routes";
 
 let authToken: string | null = null;
@@ -17,7 +19,7 @@ export const chatTransport = new DefaultChatTransport({
   api: API_ROUTE_CHAT,
   headers: (): Record<string, string> => {
     if (authToken === null || authToken === "") {
-      throw new Error("Sign in to send messages.");
+      throw new ConvexError(ERROR_CODES.NOT_AUTHENTICATED);
     }
     return { Authorization: `Bearer ${authToken}` };
   },

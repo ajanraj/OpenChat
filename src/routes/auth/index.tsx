@@ -46,6 +46,9 @@ const LoginPage = () => {
           ) : null}
           <div className="mt-8">
             <div className="mx-auto w-full max-w-sm">
+              <output className="sr-only">
+                {isConnecting ? "Connecting to Google…" : ""}
+              </output>
               <Button
                 className="h-14 w-full text-lg"
                 aria-busy={isLoading || isConnecting}

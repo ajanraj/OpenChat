@@ -31,6 +31,7 @@ export function PopoverContentAuth() {
 				<p className="mb-5 text-base text-muted-foreground">
 					{isLoading ? "Checking your session…" : "Use Google to sign in, send messages and attach files."}
 				</p>
+				<output className="sr-only">{isConnecting ? "Connecting to Google…" : ""}</output>
 				<Button
 					className="w-full text-base"
 					aria-busy={isConnecting || isLoading}
