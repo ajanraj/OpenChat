@@ -20,8 +20,9 @@ export function HeaderGoBack({
 
 	const handleSignOut = async () => {
 		try {
+			// Leave the page first: a signed-out user on /settings is redirected to /auth by its layout.
+			await router.navigate({ to: "/" });
 			await signOut();
-			router.navigate({ to: "/" });
 			toast({ title: "Logged out", status: "success" });
 		} catch (_e) {
 			// console.error('Sign out failed:', e);
