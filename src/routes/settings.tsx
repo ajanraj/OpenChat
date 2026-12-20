@@ -1,27 +1,13 @@
-import { createFileRoute, Outlet, useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 import { HeaderGoBack } from "@/components/header-go-back";
 import { SettingsNav } from "@/components/layout/settings/settings-nav";
 import { SettingsSidebar } from "@/components/layout/settings/settings-sidebar";
-import { useUser } from "@/providers/user-provider";
+import { useRequireSignedIn } from "@/hooks/use-require-signed-in";
 
 const SettingsLayout = () => {
-  const { user, isLoading } = useUser();
-  const router = useRouter();
-
-  useEffect(() => {
-    // Don't redirect while user data is still loading
-    if (isLoading) {
-      return;
-    }
-
-    if (!user || user.isAnonymous === true) {
-      void router.navigate({ to: "/auth" });
-    }
-  }, [user, isLoading, router]);
-
-  if (!user || user.isAnonymous === true) {
+  const isSignedIn = useRequireSignedIn();
+  if (!isSignedIn) {
     return null;
   }
 
