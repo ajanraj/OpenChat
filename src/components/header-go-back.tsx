@@ -22,6 +22,10 @@ export function HeaderGoBack({
 		try {
 			// Leave the page first: a signed-out user on /settings is redirected to /auth by its layout.
 			await router.navigate({ to: "/" });
+			// An unsaved-changes blocker can stop the navigation without throwing: stay signed in then.
+			if (router.state.location.pathname !== "/") {
+				return;
+			}
 			await signOut();
 			toast({ title: "Logged out", status: "success" });
 		} catch (_e) {
