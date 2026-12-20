@@ -144,6 +144,35 @@ describe("HeaderGoBack sign out", () => {
     expect(pathSeenBySignOut).toEqual(["/"]);
   });
 
+  it("still signs out and goes home when crypto.randomUUID is unavailable", async () => {
+    const router = makeRouter();
+    const original = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+    Object.defineProperty(crypto, "randomUUID", {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      await renderSettings(router);
+
+      fireEvent.click(screen.getByRole("button", { name: /log out/i }));
+
+      await waitFor(() =>
+        expect(mocks.toast).toHaveBeenCalledWith({
+          title: "Logged out",
+          status: "success",
+        })
+      );
+      expect(mocks.signOut).toHaveBeenCalledTimes(1);
+      expect(router.state.location.pathname).toBe("/");
+    } finally {
+      if (original) {
+        Object.defineProperty(crypto, "randomUUID", original);
+      } else {
+        delete (crypto as { randomUUID?: unknown }).randomUUID;
+      }
+    }
+  });
+
   it("reports a failed sign-out", async () => {
     const router = makeRouter();
     mocks.signOut.mockRejectedValueOnce(new Error("network"));
