@@ -5,29 +5,10 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useUser } from "@/providers/user-provider";
 
-declare module "@tanstack/history" {
-	interface HistoryState {
-		logoutRequest?: string;
-	}
-}
-
 type HeaderGoBackProps = {
 	href?: string;
 	showControls?: boolean;
 };
-
-// crypto.randomUUID() exists only in secure contexts (HTTPS or localhost), so fall back to a
-// random string elsewhere. The token only has to differ between clicks.
-function createLogoutToken(): string {
-	try {
-		if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-			return crypto.randomUUID();
-		}
-	} catch (_e) {
-		// Fall through to the non-secure fallback below.
-	}
-	return Date.now().toString(36) + Math.random().toString(36).slice(2);
-}
 
 export function HeaderGoBack({
 	href = "/",
@@ -39,18 +20,8 @@ export function HeaderGoBack({
 
 	const handleSignOut = async () => {
 		try {
-			// Leave the page first: a signed-out user on /settings is redirected to /auth by its layout.
-			// Each logout gets its own token. A navigation the unsaved-changes blocker cancels never settles,
-			// and a later move home can settle it, so sign out only when this exact navigation arrived.
-			const logoutRequest = createLogoutToken();
-			await router.navigate({ to: "/", state: { logoutRequest } });
-			if (
-				router.state.location.pathname !== "/" ||
-				router.state.location.state.logoutRequest !== logoutRequest
-			) {
-				return;
-			}
 			await signOut();
+			router.navigate({ to: "/" });
 			toast({ title: "Logged out", status: "success" });
 		} catch (_e) {
 			// console.error('Sign out failed:', e);
