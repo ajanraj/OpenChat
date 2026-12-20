@@ -13,7 +13,8 @@ export const useRequireSignedIn = (): boolean => {
   const { user, isLoading } = useUser();
   const router = useRouter();
   const wasSignedIn = useRef(false);
-  const isSignedIn = user !== null && user.isAnonymous !== true;
+  // UserProvider already answers null for anonymous profiles.
+  const isSignedIn = user !== null;
 
   useEffect(() => {
     if (isSignedIn) {

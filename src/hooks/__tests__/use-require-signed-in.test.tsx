@@ -142,15 +142,14 @@ const renderAt = (path: string) => {
   return router;
 };
 
-const user = (isAnonymous: boolean): UserProfile => ({
+const member: UserProfile = {
   // Convex ids are branded strings, so any string can stand in for one.
   _id: z
     .custom<Id<"users">>((value) => typeof value === "string")
     .parse("users:1"),
   _creationTime: 1,
-  isAnonymous,
-});
-const signedIn: AuthState = { user: user(false), isLoading: false };
+};
+const signedIn: AuthState = { user: member, isLoading: false };
 const signedOut: AuthState = { user: null, isLoading: false };
 
 describe(useRequireSignedIn, () => {
@@ -169,14 +168,6 @@ describe(useRequireSignedIn, () => {
 
   it("sends a signed-out visitor to the sign-in page", async () => {
     auth.set(signedOut);
-    const router = renderAt("/settings");
-
-    await screen.findByText("auth");
-    expect(router.state.location.pathname).toBe("/auth");
-  });
-
-  it("sends an anonymous user to the sign-in page", async () => {
-    auth.set({ user: user(true), isLoading: false });
     const router = renderAt("/settings");
 
     await screen.findByText("auth");
