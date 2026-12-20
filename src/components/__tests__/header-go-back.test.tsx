@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HeaderGoBack } from "../header-go-back";
 
 const mocks = vi.hoisted(() => ({
+  location: { pathname: "/settings" },
   navigate: vi.fn(),
   signOut: vi.fn(),
   toast: vi.fn(),
@@ -23,7 +24,10 @@ vi.mock("@tanstack/react-router", () => ({
       {children}
     </a>
   ),
-  useRouter: () => ({ navigate: mocks.navigate }),
+  useRouter: () => ({
+    navigate: mocks.navigate,
+    state: { location: mocks.location },
+  }),
 }));
 vi.mock("@/components/theme-provider", () => ({
   useTheme: () => ({ theme: "light", setTheme: vi.fn() }),
@@ -38,7 +42,10 @@ vi.mock(import("@/components/ui/toast"), () => ({
 describe("HeaderGoBack sign out", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.navigate.mockResolvedValue(undefined);
+    mocks.location.pathname = "/settings";
+    mocks.navigate.mockImplementation(async ({ to }: { to: string }) => {
+      mocks.location.pathname = to;
+    });
     mocks.signOut.mockResolvedValue(undefined);
   });
 
@@ -56,6 +63,35 @@ describe("HeaderGoBack sign out", () => {
     expect(mocks.navigate.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.signOut.mock.invocationCallOrder[0]
     );
+  });
+
+  it("does not sign out until the home navigation has finished", async () => {
+    const arrived = Promise.withResolvers<void>();
+    mocks.navigate.mockImplementationOnce(() => arrived.promise);
+    render(<HeaderGoBack />);
+    fireEvent.click(screen.getByRole("button", { name: /log out/i }));
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" })
+    );
+    expect(mocks.signOut).not.toHaveBeenCalled();
+
+    mocks.location.pathname = "/";
+    arrived.resolve();
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledTimes(1));
+  });
+
+  it("stays signed in when an unsaved-changes blocker stops the navigation", async () => {
+    mocks.navigate.mockImplementationOnce(async () => undefined);
+    render(<HeaderGoBack />);
+    fireEvent.click(screen.getByRole("button", { name: /log out/i }));
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" })
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalled();
   });
 
   it("reports a failed sign-out", async () => {
