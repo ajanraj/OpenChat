@@ -1,34 +1,23 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createMemoryHistory } from "@tanstack/history";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useBlocker,
+} from "@tanstack/react-router";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HeaderGoBack } from "../header-go-back";
 
 const mocks = vi.hoisted(() => ({
-  location: { pathname: "/settings" },
-  navigate: vi.fn(),
   signOut: vi.fn(),
   toast: vi.fn(),
+  unsaved: { value: false },
 }));
 
-vi.mock("@tanstack/react-router", () => ({
-  Link: ({
-    to,
-    children,
-    className,
-  }: {
-    to: string;
-    children: React.ReactNode;
-    className?: string;
-  }) => (
-    <a className={className} href={to}>
-      {children}
-    </a>
-  ),
-  useRouter: () => ({
-    navigate: mocks.navigate,
-    state: { location: mocks.location },
-  }),
-}));
 vi.mock("@/components/theme-provider", () => ({
   useTheme: () => ({ theme: "light", setTheme: vi.fn() }),
 }) as never);
@@ -39,18 +28,67 @@ vi.mock(import("@/components/ui/toast"), () => ({
   toast: mocks.toast,
 }));
 
+// Settings page stand-in: an unsaved-changes blocker like personalization-section's.
+function SettingsPage() {
+  const blocker = useBlocker({
+    shouldBlockFn: () => mocks.unsaved.value,
+    withResolver: true,
+  });
+  return (
+    <div>
+      <HeaderGoBack />
+      {blocker.status === "blocked" ? (
+        <>
+          <button onClick={blocker.reset} type="button">
+            Cancel
+          </button>
+          <button onClick={blocker.proceed} type="button">
+            Leave
+          </button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function makeRouter() {
+  const root = createRootRoute({ component: () => <Outlet /> });
+  const settings = createRoute({
+    getParentRoute: () => root,
+    path: "/settings",
+    component: SettingsPage,
+  });
+  const home = createRoute({
+    getParentRoute: () => root,
+    path: "/",
+    component: () => <div>home</div>,
+  });
+  const routeTree = root.addChildren([settings, home]);
+  const history = createMemoryHistory({ initialEntries: ["/settings"] });
+  return createRouter({ routeTree, history });
+}
+
+async function renderSettings(router: ReturnType<typeof makeRouter>) {
+  await router.load();
+  render(<RouterProvider router={router} />);
+  await screen.findByRole("button", { name: /log out/i });
+}
+
 describe("HeaderGoBack sign out", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.location.pathname = "/settings";
-    mocks.navigate.mockImplementation(async ({ to }: { to: string }) => {
-      mocks.location.pathname = to;
-    });
+    mocks.unsaved.value = false;
     mocks.signOut.mockResolvedValue(undefined);
   });
 
-  it("goes home before signing out, so Settings never redirects to /auth", async () => {
-    render(<HeaderGoBack />);
+  it("signs out once, after the move to home has finished", async () => {
+    const router = makeRouter();
+    const pathSeenBySignOut: string[] = [];
+    mocks.signOut.mockImplementation(async () => {
+      pathSeenBySignOut.push(router.state.location.pathname);
+    });
+    await renderSettings(router);
+
     fireEvent.click(screen.getByRole("button", { name: /log out/i }));
 
     await waitFor(() =>
@@ -59,44 +97,58 @@ describe("HeaderGoBack sign out", () => {
         status: "success",
       })
     );
-    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
-    expect(mocks.navigate.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.signOut.mock.invocationCallOrder[0]
-    );
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+    expect(pathSeenBySignOut).toEqual(["/"]);
+    expect(router.state.location.pathname).toBe("/");
   });
 
-  it("does not sign out until the home navigation has finished", async () => {
-    const arrived = Promise.withResolvers<void>();
-    mocks.navigate.mockImplementationOnce(() => arrived.promise);
-    render(<HeaderGoBack />);
+  it("never signs out after a cancelled logout, even when a later move reaches home", async () => {
+    const router = makeRouter();
+    await renderSettings(router);
+
+    mocks.unsaved.value = true;
     fireEvent.click(screen.getByRole("button", { name: /log out/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    mocks.unsaved.value = false;
 
-    await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" })
-    );
-    expect(mocks.signOut).not.toHaveBeenCalled();
+    // A separate move home (for example "Back to Chat") after the cancel.
+    await act(async () => {
+      await router.navigate({ to: "/" });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
 
-    mocks.location.pathname = "/";
-    arrived.resolve();
-    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledTimes(1));
-  });
-
-  it("stays signed in when an unsaved-changes blocker stops the navigation", async () => {
-    mocks.navigate.mockImplementationOnce(async () => undefined);
-    render(<HeaderGoBack />);
-    fireEvent.click(screen.getByRole("button", { name: /log out/i }));
-
-    await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" })
-    );
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(router.state.location.pathname).toBe("/");
     expect(mocks.signOut).not.toHaveBeenCalled();
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
+  it("signs out once when the user chooses to leave through the blocker", async () => {
+    const router = makeRouter();
+    const pathSeenBySignOut: string[] = [];
+    mocks.signOut.mockImplementation(async () => {
+      pathSeenBySignOut.push(router.state.location.pathname);
+    });
+    await renderSettings(router);
+
+    mocks.unsaved.value = true;
+    fireEvent.click(screen.getByRole("button", { name: /log out/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith({
+        title: "Logged out",
+        status: "success",
+      })
+    );
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+    expect(pathSeenBySignOut).toEqual(["/"]);
+  });
+
   it("reports a failed sign-out", async () => {
+    const router = makeRouter();
     mocks.signOut.mockRejectedValueOnce(new Error("network"));
-    render(<HeaderGoBack />);
+    await renderSettings(router);
+
     fireEvent.click(screen.getByRole("button", { name: /log out/i }));
 
     await waitFor(() =>

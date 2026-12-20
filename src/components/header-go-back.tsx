@@ -5,6 +5,12 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useUser } from "@/providers/user-provider";
 
+declare module "@tanstack/history" {
+	interface HistoryState {
+		logoutRequest?: string;
+	}
+}
+
 type HeaderGoBackProps = {
 	href?: string;
 	showControls?: boolean;
@@ -21,9 +27,14 @@ export function HeaderGoBack({
 	const handleSignOut = async () => {
 		try {
 			// Leave the page first: a signed-out user on /settings is redirected to /auth by its layout.
-			await router.navigate({ to: "/" });
-			// An unsaved-changes blocker can stop the navigation without throwing: stay signed in then.
-			if (router.state.location.pathname !== "/") {
+			// Each logout gets its own token. A navigation the unsaved-changes blocker cancels never settles,
+			// and a later move home can settle it, so sign out only when this exact navigation arrived.
+			const logoutRequest = crypto.randomUUID();
+			await router.navigate({ to: "/", state: { logoutRequest } });
+			if (
+				router.state.location.pathname !== "/" ||
+				router.state.location.state.logoutRequest !== logoutRequest
+			) {
 				return;
 			}
 			await signOut();
