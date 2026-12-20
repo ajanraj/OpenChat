@@ -93,7 +93,7 @@ vi.mock(import("@/components/ui/toast"), () => ({
 
 // Like the Customization section: blocks navigation while it has unsaved edits.
 const UnsavedChangesSection = () => {
-  useBlocker({ shouldBlockFn: () => auth.unsaved.value });
+  useBlocker({ shouldBlockFn: () => auth.unsaved.value, withResolver: true });
   return null;
 };
 
@@ -190,15 +190,19 @@ describe(useRequireSignedIn, () => {
     expect(router.state.location.pathname).toBe("/settings");
   });
 
-  it("lands on home, not /auth, after Log out on the page", async () => {
-    const router = renderAt("/settings");
+  it.each([false, true])(
+    "lands on home, not /auth, after Log out (unsaved edits: %s)",
+    async (unsaved) => {
+      const router = renderAt("/settings");
+      auth.unsaved.value = unsaved;
 
-    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
 
-    await screen.findByText("home");
-    expect(auth.signOut).toHaveBeenCalledOnce();
-    expect(router.state.location.pathname).toBe("/");
-  });
+      await screen.findByText("home");
+      expect(auth.signOut).toHaveBeenCalledOnce();
+      expect(router.state.location.pathname).toBe("/");
+    }
+  );
 
   it("goes home when the session ends without a click, even with unsaved changes", async () => {
     const router = renderAt("/settings");
