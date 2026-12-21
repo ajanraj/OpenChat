@@ -112,7 +112,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.20",
+    "@babel/core": "^8.1.8",
     "@edge-runtime/vm": "^5.0.0",
     "@rolldown/plugin-babel": "^0.3.2",
     "@tailwindcss/typography": "^0.5.20",
