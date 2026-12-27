@@ -1,3 +1,4 @@
+import { safeValidateUIMessages } from "ai";
 import type {
   FileUIPart,
   ReasoningFileUIPart,
@@ -172,17 +173,60 @@ export const createPartsFromAIResponse = (
   return parts;
 };
 
-const isMessagePart = (part: unknown): boolean =>
+const isMessagePart = (part: unknown): part is { type: string } =>
   typeof part === "object" &&
   part !== null &&
   "type" in part &&
   typeof part.type === "string";
 
 /** True for an array of `{ type: string }` parts, the shape stored in `messages.parts`. */
-export const isMessagePartList = (
-  value: unknown
-): value is UIMessage["parts"] =>
+const isMessagePartList = (value: unknown): value is UIMessage["parts"] =>
   Array.isArray(value) && value.every(isMessagePart);
+
+// Only completed v4 tool calls can be replayed. Display notices stay in the
+// transcript. Leave other parts, including malformed ones, for SDK validation.
+const replayableParts = (part: unknown): unknown[] => {
+  if (!isMessagePart(part)) {
+    return [part];
+  }
+  if (part.type === "error" || part.type === "redacted") {
+    return [];
+  }
+  if (part.type.startsWith("tool-") && "state" in part) {
+    if (part.state === "result") {
+      return [{ ...part, state: "output-available" }];
+    }
+    if (part.state === "call" || part.state === "partial-call") {
+      return [];
+    }
+  }
+  return [part];
+};
+
+const normalizeAssistantHistory = (message: unknown) => {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("role" in message) ||
+    message.role !== "assistant" ||
+    !("parts" in message) ||
+    !Array.isArray(message.parts)
+  ) {
+    return message;
+  }
+  const parts: unknown[] = message.parts;
+  return { ...message, parts: parts.flatMap(replayableParts) };
+};
+
+/** Validate before any request content is saved, sanitized or passed to a model. */
+export const parseChatMessages = async (messages: unknown[]) => {
+  const result = await safeValidateUIMessages({
+    messages: messages.map(normalizeAssistantHistory),
+  });
+  return result.success && result.data.every(({ role }) => role !== "system")
+    ? result.data
+    : undefined;
+};
 
 /**
  * Convert Convex message document to AI SDK UIMessage format

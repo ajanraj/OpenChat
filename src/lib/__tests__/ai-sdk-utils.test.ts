@@ -7,17 +7,108 @@ import {
   extractReasoningFromParts,
   extractReasoningFromResponse,
   isConvexStorageId,
-  isMessagePartList,
+  parseChatMessages,
 } from "../ai-sdk-utils";
 import type { Attachment } from "../ai-sdk-utils";
 
-describe(isMessagePartList, () => {
-  it("requires a string type on every part before reading chat history", () => {
-    const text = { type: "text", text: "Hello" };
-    expect(isMessagePartList([text, { type: "tool-render_ui" }])).toBeTruthy();
-    for (const invalid of [null, false, 2, "text", {}, { type: 1 }]) {
-      expect(isMessagePartList([text, invalid])).toBeFalsy();
-    }
+describe("chat request messages", () => {
+  const text = { type: "text", text: "Hello" };
+  const user = { id: "user", role: "user", parts: [text] };
+  const answer = {
+    type: "tool-render_ui",
+    toolCallId: "budget",
+    state: "output-available",
+    input: {
+      title: "Budget",
+      summary: "£50",
+      setup: "",
+      view: ["<text>£50</text>"],
+    },
+    output: "Displayed",
+  };
+
+  it.each([
+    null,
+    false,
+    2,
+    "text",
+    {},
+    { type: 1 },
+    { type: "text" },
+    { type: "text", text: 5 },
+    { type: "text", text: {} },
+    { type: "reasoning", text: false },
+    { type: "file", mediaType: "image/png", url: 1 },
+    { type: "file", url: "https://example.com/file.png" },
+    { type: "tool-render_ui", state: "output-available" },
+  ])("rejects %j in user input or assistant history", async (invalid) => {
+    await expect(
+      parseChatMessages([{ ...user, parts: [text, invalid] }])
+    ).resolves.toBeUndefined();
+    await expect(
+      parseChatMessages([
+        { id: "reply", role: "assistant", parts: [answer, invalid] },
+        user,
+      ])
+    ).resolves.toBeUndefined();
+  });
+
+  it("rejects client-supplied system messages", async () => {
+    await expect(
+      parseChatMessages([{ ...user, role: "system" }])
+    ).resolves.toBeUndefined();
+  });
+
+  it("replays completed legacy tool results and omits unfinished calls", async () => {
+    const search = { toolName: "search", args: { query: "weather" } };
+    const parts = createPartsFromAIResponse("Forecast", undefined, [
+      {
+        ...search,
+        toolCallId: "first",
+        state: "result",
+        result: { degrees: 12 },
+      },
+      { ...search, toolCallId: "second", state: "call" },
+      { ...search, toolCallId: "third", state: "partial-call" },
+    ]);
+    await expect(
+      parseChatMessages([{ id: "reply", role: "assistant", parts }, user])
+    ).resolves.toMatchObject([
+      {
+        parts: [
+          { type: "text", text: "Forecast" },
+          {
+            type: "tool-search",
+            state: "output-available",
+            toolCallId: "first",
+            input: search.args,
+            output: { degrees: 12 },
+          },
+        ],
+      },
+      user,
+    ]);
+  });
+
+  it("keeps tool history and file-only messages after a display-only error", async () => {
+    const error = {
+      type: "error",
+      error: { code: "FAILED", message: "Try again" },
+    };
+    const file = {
+      type: "file",
+      mediaType: "image/png",
+      url: "https://example.com/file.png",
+    };
+    const prior = {
+      id: "reply",
+      role: "assistant",
+      parts: [answer, error, { type: "redacted" }],
+    };
+    const followUp = { id: "follow", role: "user", parts: [file] };
+    await expect(
+      parseChatMessages([user, prior, followUp])
+    ).resolves.toMatchObject([user, { ...prior, parts: [answer] }, followUp]);
   });
 });
 

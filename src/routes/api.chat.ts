@@ -22,7 +22,7 @@ import type { Infer } from "convex/values";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id, TableNames } from "@/convex/_generated/dataModel";
 import type { Message } from "@/convex/schema/message";
-import { isMessagePartList } from "@/lib/ai-sdk-utils";
+import { parseChatMessages } from "@/lib/ai-sdk-utils";
 import { MODEL_DEFAULT } from "@/lib/config/constants";
 import { MODELS_MAP } from "@/lib/config/models";
 import {
@@ -201,13 +201,6 @@ interface ChatRequest {
   timezone?: string;
 }
 
-// Check part discriminators before history processing reads them. The SDK
-// handles the rest of the conversion to model messages.
-const isUIMessage = (value: unknown): value is UIMessage =>
-  isRecord(value) &&
-  (value.role === "user" || value.role === "assistant") &&
-  isMessagePartList(value.parts);
-
 // Convex validates ids where they are used; the route only needs them to be strings
 const isId = <Table extends TableNames>(value: unknown): value is Id<Table> =>
   typeof value === "string";
@@ -278,7 +271,9 @@ const parseChatOptions = (
 };
 
 /** Validates the JSON body of a chat request. */
-const parseChatRequest = (body: unknown): Checked<ChatRequest> => {
+const parseChatRequest = async (
+  body: unknown
+): Promise<Checked<ChatRequest>> => {
   const fields = isRecord(body) ? body : {};
   const { messages, chatId } = fields;
 
@@ -290,13 +285,13 @@ const parseChatRequest = (body: unknown): Checked<ChatRequest> => {
   if (!Array.isArray(messages) || messages.length === 0) {
     return rejectRequest("'messages' must be a non-empty array.");
   }
-  const messageList: unknown[] = messages;
 
   if (typeof chatId !== "string" || chatId.trim() === "") {
     return rejectRequest("'chatId' must be a non-empty string.");
   }
 
-  if (!(messageList.every(isUIMessage) && isId<"chats">(chatId))) {
+  const messageList = await parseChatMessages(messages);
+  if (!(messageList && isId<"chats">(chatId))) {
     return invalidInput();
   }
 
@@ -939,7 +934,7 @@ export const Route = createFileRoute("/api/chat")({
 
         try {
           const body: unknown = await request.json();
-          const parsedRequest = parseChatRequest(body);
+          const parsedRequest = await parseChatRequest(body);
           if (!parsedRequest.ok) {
             return parsedRequest.response;
           }
