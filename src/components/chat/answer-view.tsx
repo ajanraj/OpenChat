@@ -112,10 +112,14 @@ function NumberControl({ node, controls }: { node: Control; controls: Controls }
 	);
 }
 
-function elementKey(node: AnswerElement, index: number) {
+function elementKey(node: AnswerElement, siblings: Map<string, number>) {
 	if ("onChange" in node) return node.onChange;
 	if (node.tag === "button") return node.onClick;
-	return `${node.tag}-${index}`;
+	// A conditional heading should not remount an unkeyed chart below it.
+	const group = JSON.stringify([node.tag, node.identity]);
+	const index = siblings.get(group) ?? 0;
+	siblings.set(group, index + 1);
+	return `${group}-${index}`;
 }
 
 /** The model can select these primitives, never a host tag or arbitrary props. */
@@ -127,11 +131,12 @@ export function AnswerView({
 	controls: Controls;
 }) {
 	const { dispatch, edits } = controls;
-	const children = node.children.map((child, i) =>
+	const siblings = new Map<string, number>();
+	const children = node.children.map((child) =>
 		typeof child === "string" ? (
 			child
 		) : (
-			<AnswerView controls={controls} key={elementKey(child, i)} node={child} />
+			<AnswerView controls={controls} key={elementKey(child, siblings)} node={child} />
 		),
 	);
 	switch (node.tag) {
@@ -150,7 +155,7 @@ export function AnswerView({
 				</div>
 			);
 		case "heading":
-			return <h4 className="font-semibold">{children}</h4>;
+			return <h3 className="font-semibold">{children}</h3>;
 		case "text":
 			return (
 				<div className="whitespace-pre-wrap text-sm leading-relaxed">{children}</div>

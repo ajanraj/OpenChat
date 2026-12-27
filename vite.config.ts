@@ -47,6 +47,17 @@ const config = defineConfig({
         navigateFallback: null,
         runtimeCaching: [
           {
+            urlPattern: ({ request, sameOrigin, url }) =>
+              sameOrigin &&
+              request.destination === "worker" &&
+              /^\/assets\/answer\.worker-[\w-]+\.js$/u.test(url.pathname),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "interactive-answer-workers",
+              expiration: { maxEntries: 2 },
+            },
+          },
+          {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/iu,
             handler: "CacheFirst",
             options: {

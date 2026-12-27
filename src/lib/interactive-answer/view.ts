@@ -118,11 +118,13 @@ const element = z.discriminatedUnion("tag", [
 const shapes = new Set(["circle", "line", "rect", "path"]);
 const containers = new Set(["row", "box", "grid", "svg"]);
 const branch = z.object({
+  key: z.union([z.string().max(1024), z.number()]).nullish(),
   children: z.array(z.unknown()).max(viewLimits.elements),
 });
 const snapshot = z.object({ tree: z.unknown(), state: z.string().max(32_000) });
 
 export type AnswerElement = z.infer<typeof element> & {
+  identity?: string | number;
   children: AnswerNode[];
 };
 type AnswerNode = AnswerElement | string;
@@ -154,7 +156,7 @@ export const parseFrame = (source: string): AnswerFrame => {
       throw new Error("The interactive answer is too complex.");
     }
     const props = element.parse(node);
-    const { children } = branch.parse(node);
+    const { children, key } = branch.parse(node);
     const { tag } = props;
     if (tag !== "text" && drawing !== shapes.has(tag)) {
       throw new Error("Drawing elements must be inside a diagram.");
@@ -184,6 +186,7 @@ export const parseFrame = (source: string): AnswerFrame => {
     }
     return {
       ...props,
+      ...(key === undefined || key === null ? {} : { identity: key }),
       children: children.map((child) =>
         typeof child === "string"
           ? child

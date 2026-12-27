@@ -158,6 +158,19 @@ describe(createAnswerRuntime, () => {
     expect(tree.children[0]).toMatchObject({ tag: "chart" });
   });
 
+  it("retains string and numeric keys on chart layouts", () => {
+    const { tree } = runtime.update({
+      setup: "",
+      view: [
+        '<grid key="totals"><chart key={0} type="bar" data={[{label:1,value:2},{label:2,value:3}]}/></grid>',
+      ],
+    });
+    expect(tree.children[0]).toMatchObject({
+      identity: "totals",
+      children: [{ identity: 0 }],
+    });
+  });
+
   it("runs without browser or host capabilities and returns only declared attributes", () => {
     const { tree } = runtime.update({
       setup: "",
