@@ -9,6 +9,13 @@ import {
   SparkleIcon,
 } from "@phosphor-icons/react/dist/ssr";
 
+export const INTERACTIVE_PROMPTS = [
+  "Make a bill splitter with sliders for the tip and group size",
+  "Make an interactive diagram showing why star trails curve",
+  "Make a short quiz to practise Spanish vocabulary",
+  "Make a chart of how my savings grow as I change my monthly deposit",
+];
+
 export const SUGGESTIONS = [
   {
     label: "Summary",
@@ -27,12 +34,7 @@ export const SUGGESTIONS = [
     highlight: "Make",
     prompt: "Make",
     requiresTools: true,
-    items: [
-      "Make a bill splitter with sliders for the tip and group size",
-      "Make an interactive diagram showing why star trails curve",
-      "Make a short quiz to practise Spanish vocabulary",
-      "Make a chart of how my savings grow as I change my monthly deposit",
-    ],
+    items: INTERACTIVE_PROMPTS,
     icon: SlidersHorizontalIcon,
   },
   {

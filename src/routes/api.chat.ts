@@ -7,7 +7,6 @@ import {
   createUIMessageStream,
   createUIMessageStreamResponse,
   generateImage,
-  isStepCount,
   smoothStream,
   streamText,
   toUIMessageStream,
@@ -67,7 +66,7 @@ import {
 import type { DetectedError } from "@/lib/provider-error-detector";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import { uploadBlobToR2 } from "@/lib/server-upload-helpers";
-import { createRenderUITool } from "@/lib/tools/render-ui";
+import { chatToolOptions, createRenderUITool } from "@/lib/tools/render-ui";
 import { createMeteredSearchTool } from "@/lib/tools/search-credit-metering";
 
 type ChatModel = (typeof MODELS_MAP)[string];
@@ -1161,10 +1160,12 @@ export const Route = createFileRoute("/api/chat")({
                 const startStream = async () =>
                   streamText({
                     model: modelForStream,
-                    instructions: finalSystemPrompt,
                     messages: await convertToModelMessages(messages),
-                    tools: toolset,
-                    stopWhen: isStepCount(20),
+                    ...chatToolOptions(
+                      finalSystemPrompt,
+                      toolset,
+                      messages.at(-1)
+                    ),
                     // AI SDK 7 maps this standardized value into each provider's request.
                     reasoning: reasoningEffort,
                     experimental_transform: smoothStream({

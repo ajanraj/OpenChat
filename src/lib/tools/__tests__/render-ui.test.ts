@@ -11,6 +11,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 
 import { parseChatMessages } from "@/lib/ai-sdk-utils";
+import { INTERACTIVE_PROMPTS } from "@/lib/config/suggestions";
 import {
   interactiveAnswerSchema,
   streamingAnswer,
@@ -18,7 +19,15 @@ import {
 import { messageText } from "@/lib/interactive-answer/text";
 import { compactMessagePartsForStorage } from "@/lib/message-parts-storage";
 
-import { createRenderUITool } from "../render-ui";
+import { chatToolOptions, createRenderUITool } from "../render-ui";
+
+const billPrompt =
+  "Make a bill splitter with sliders for the tip and group size";
+const question = (text: string) => ({
+  id: "question",
+  role: "user" as const,
+  parts: [{ type: "text" as const, text }],
+});
 
 const calculator = {
   title: "Split the bill",
@@ -97,6 +106,65 @@ const followUp = async (call: object) => {
 };
 
 describe("Interactive answers", () => {
+  it.each(INTERACTIVE_PROMPTS)(
+    "requires a single view for %s",
+    async (prompt) => {
+      let request: unknown;
+      const openai = createOpenAI({
+        apiKey: "test",
+        fetch: async (url, init) => {
+          request = await new Request(url, init).json();
+          return Response.json({
+            output: [
+              {
+                type: "function_call",
+                id: "fc_1",
+                call_id: "call",
+                name: "render_ui",
+                arguments: JSON.stringify(calculator),
+              },
+            ],
+          });
+        },
+      });
+      const tool = createRenderUITool("gpt-6-luna");
+      const result = await generateText({
+        model: openai.responses("gpt-6-luna"),
+        prompt,
+        ...chatToolOptions(
+          "System",
+          { render_ui: tool, search: tool },
+          question(prompt)
+        ),
+      });
+      expect(request).toMatchObject({
+        tool_choice: { type: "function", name: "render_ui" },
+        tools: [{ name: "render_ui" }],
+      });
+      expect(result.steps).toHaveLength(1);
+    }
+  );
+
+  it("leaves edited prompts and non-interactive models free to answer in text", () => {
+    const tools = { render_ui: createRenderUITool(modelId) };
+    const normal = chatToolOptions(
+      "System",
+      tools,
+      question(`${billPrompt}, as Python code only`)
+    );
+    expect(normal.toolChoice).toBeUndefined();
+    expect(normal.instructions).toContain("render_ui");
+    const unsupported = chatToolOptions("System", {}, question(billPrompt));
+    expect(unsupported.toolChoice).toBeUndefined();
+    expect(unsupported.instructions).toBe("System");
+    expect(
+      chatToolOptions("System", tools, {
+        ...question(billPrompt),
+        role: "assistant",
+      }).toolChoice
+    ).toBeUndefined();
+  });
+
   it("stores the program with its origin and sends only a summary to text-only models", async () => {
     const input = JSON.stringify(calculator);
     const split = input.indexOf("<value") + 4;
@@ -137,8 +205,12 @@ describe("Interactive answers", () => {
     });
     const result = streamText({
       model,
-      prompt: "Make an adjustable bill splitter",
-      tools: { render_ui: createRenderUITool(modelId) },
+      prompt: billPrompt,
+      ...chatToolOptions(
+        "System",
+        { render_ui: createRenderUITool(modelId) },
+        question(billPrompt)
+      ),
     });
     const snapshots = await Array.fromAsync(
       readUIMessageStream({

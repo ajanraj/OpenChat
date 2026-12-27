@@ -1,9 +1,41 @@
-import { tool } from "ai";
+import { isStepCount, tool } from "ai";
+import type { ToolSet, UIMessage } from "ai";
 
+import { INTERACTIVE_PROMPTS } from "../config/suggestions";
 import {
   interactiveAnswerSchema,
   viewLimits,
 } from "../interactive-answer/schema";
+import { messageText } from "../interactive-answer/text";
+
+const interactiveInstructions = `When asked to make or update an interactive answer, such as a calculator with sliders, an adjustable chart or a quiz, call render_ui directly. It displays the answer in this chat without an integration. Never say a view is present unless you have called render_ui. For source code or text-only requests, answer in text.`;
+
+export const chatToolOptions = (
+  instructions: string,
+  tools: ToolSet,
+  message: UIMessage | undefined
+) => {
+  const canRender = tools.render_ui !== undefined;
+  // Suggestions populate the editable composer. Match the submitted text so
+  // retries work too, and an edit asking for code can change the answer format.
+  const interactiveOnly =
+    canRender &&
+    message?.role === "user" &&
+    INTERACTIVE_PROMPTS.includes(messageText(message.parts).trim());
+  return {
+    instructions: canRender
+      ? `${instructions}\n\n${interactiveInstructions}`
+      : instructions,
+    tools,
+    activeTools: interactiveOnly ? ["render_ui"] : undefined,
+    toolChoice: interactiveOnly
+      ? ({ type: "tool", toolName: "render_ui" } as const)
+      : undefined,
+    // A forced call already supplies the complete answer. Another step would
+    // force a second copy of the same view.
+    stopWhen: isStepCount(interactiveOnly ? 1 : 20),
+  };
+};
 
 export const createRenderUITool = (modelId: string) =>
   tool({
@@ -19,7 +51,7 @@ Use only these lowercase JSX elements in view, no styles or HTML:
 Keep labels within ${viewLimits.label} characters and the view under ${viewLimits.elements} elements and at most ${viewLimits.depth} levels deep.
 Use plain text or numbers inside heading, text, button and value. Write setup before view. Put controls in separate entries early. Controls only update this answer.
 Example setup: const [n,setN]=useState(7)
-Example view: ["<slider label='Bagels' min={1} max={24} step={1} value={n} onChange={setN}/>","<row><value label='Flour'>{n*75} g</value><value label='Water'>{n*45} g</value></row>"]`,
+Example view: ["<slider label='Bagels' min={1} max={24} step={1} value={n} onChange={setN}/>","<row><value label='Flour'>{n*75} g</value><value label='Cost'>{'$' + (n*1.25).toFixed(2)}</value></row>"]`,
     inputSchema: interactiveAnswerSchema,
     // The SDK streams the input already. Acknowledge it without sending a second copy.
     execute: () => "Displayed",
