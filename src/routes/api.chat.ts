@@ -191,13 +191,14 @@ const saveUserMessage = async (
 interface ChatRequest {
   messages: UIMessage[];
   chatId: Id<"chats">;
-  model: string;
+  selectedModel: ChatModel;
+  supportsTools: boolean;
   personaId?: string;
   profileId?: Id<"profiles">;
   reloadAssistantMessageId?: Id<"messages">;
   editMessageId?: Id<"messages">;
   enableSearch?: boolean;
-  reasoningEffort?: unknown;
+  reasoningEffort: ReasoningEffort | undefined;
   timezone?: string;
 }
 
@@ -233,7 +234,7 @@ const parseOptionalId = <Table extends TableNames>(
   return isId<Table>(value) ? { ok: true, value } : invalidInput();
 };
 
-/** The request's optional settings; a field of the wrong type is invalid input. */
+/** Resolve the actual model once, before preparing its conversation history. */
 const parseChatOptions = (
   fields: Record<string, unknown>
 ): Checked<Omit<ChatRequest, "messages" | "chatId">> => {
@@ -252,16 +253,20 @@ const parseChatOptions = (
     return invalidInput();
   }
 
+  const resolved = resolveModel(model, reasoningEffort);
+  if (!resolved.ok) {
+    return resolved;
+  }
   return {
     ok: true,
     value: {
-      model,
+      ...resolved.value,
+      supportsTools: supportsToolCalling(resolved.value.selectedModel.id),
       personaId: typeof personaId === "string" ? personaId : undefined,
       profileId: profile.value,
       reloadAssistantMessageId: reload.value,
       editMessageId: edit.value,
       enableSearch,
-      reasoningEffort,
       timezone:
         isRecord(userInfo) && typeof userInfo.timezone === "string"
           ? userInfo.timezone
@@ -294,10 +299,10 @@ const parseChatRequest = async (
   if (!options.ok) {
     return options;
   }
-  const { model } = options.value;
+  const { selectedModel, supportsTools } = options.value;
   const messageList = await parseChatMessages(
     messages,
-    supportsToolCalling(model) ? model : undefined
+    supportsTools ? selectedModel.id : undefined
   );
   if (!(messageList && isId<"chats">(chatId))) {
     return invalidInput();
@@ -314,12 +319,9 @@ const parseChatRequest = async (
 const resolveModel = (
   model: string,
   requestedReasoningEffort: unknown
-): Checked<{
-  selectedModel: ChatModel;
-  reasoningEffort: ReasoningEffort | undefined;
-}> => {
+): Checked<Pick<ChatRequest, "selectedModel" | "reasoningEffort">> => {
   const requestedModel: ChatModel | undefined = MODELS_MAP[model];
-  if (requestedModel === undefined) {
+  if (!Object.hasOwn(MODELS_MAP, model) || requestedModel === undefined) {
     return invalidInput();
   }
 
@@ -944,21 +946,16 @@ export const Route = createFileRoute("/api/chat")({
           const {
             messages,
             chatId,
-            model,
+            selectedModel,
+            supportsTools,
             personaId,
             profileId,
             reloadAssistantMessageId,
             editMessageId,
             enableSearch,
-            reasoningEffort: requestedReasoningEffort,
+            reasoningEffort,
             timezone,
           } = parsedRequest.value;
-
-          const resolvedModel = resolveModel(model, requestedReasoningEffort);
-          if (!resolvedModel.ok) {
-            return resolvedModel.response;
-          }
-          const { selectedModel, reasoningEffort } = resolvedModel.value;
 
           const { token, client, user } = context;
 
@@ -1020,7 +1017,6 @@ export const Route = createFileRoute("/api/chat")({
           const basePrompt = hasText(personaId)
             ? PERSONAS_MAP[personaId]?.prompt
             : undefined;
-          const supportsTools = supportsToolCalling(selectedModel.id);
           const enableConnectors =
             supportsTools && connectorsStatus.enabled.length > 0;
           const finalSystemPrompt = buildSystemPrompt(
