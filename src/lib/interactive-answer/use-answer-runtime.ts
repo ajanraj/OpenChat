@@ -14,7 +14,10 @@ export const useAnswerRuntime = ({ setup, view }: AnswerProgram) => {
   const send = useRef<((command: AnswerCommand) => void) | null>(null);
   const saved = useRef<string | undefined>(undefined);
   const previous = useRef("");
-  const [tree, setTree] = useState<AnswerElement | null>(null);
+  const [frame, setFrame] = useState<{
+    tree: AnswerElement;
+    source?: string;
+  }>();
   const [edits, setEdits] = useState<Partial<Record<string, number | boolean>>>(
     {}
   );
@@ -80,6 +83,12 @@ export const useAnswerRuntime = ({ setup, view }: AnswerProgram) => {
           }
           pending -= 1;
           watchProgress();
+          // Only the last queued reply is known to match the latest program.
+          // Earlier frames can still supply usable controls while it runs.
+          setFrame({
+            tree: data.tree,
+            source: pending === 0 ? previous.current : undefined,
+          });
           if (pending === 0) {
             setEdits({});
             if (!visible) {
@@ -87,7 +96,6 @@ export const useAnswerRuntime = ({ setup, view }: AnswerProgram) => {
             }
           }
           saved.current = data.state;
-          setTree(data.tree);
         }
       );
       send.current = (command) => {
@@ -140,5 +148,11 @@ export const useAnswerRuntime = ({ setup, view }: AnswerProgram) => {
     }
     send.current(event);
   };
-  return { container, tree, controls: { dispatch, edits }, failed };
+  return {
+    container,
+    tree: frame?.tree,
+    current: frame?.source === source,
+    controls: { dispatch, edits },
+    failed,
+  };
 };

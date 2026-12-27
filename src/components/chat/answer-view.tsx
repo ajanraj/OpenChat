@@ -160,7 +160,13 @@ export function AnswerView({
 			return (
 				<div className="whitespace-pre-wrap text-sm leading-relaxed">{children}</div>
 			);
-		case "value":
+		case "value": {
+			// QuickJS lacks Intl. Format single numeric amounts in the user's locale
+			// and leave already formatted text untouched.
+			const first = node.children[0];
+			const amount = node.children.length === 1 && typeof first === "string" && first.trim()
+				? Number(first)
+				: Number.NaN;
 			return (
 				<dl className="min-w-0">
 					<dt className="text-muted-foreground text-sm">{node.label}</dt>
@@ -168,10 +174,13 @@ export function AnswerView({
 						aria-live="polite"
 						className="font-semibold text-2xl tracking-tight tabular-nums"
 					>
-						{children}
+						{node.currency && Number.isFinite(amount)
+							? amount.toLocaleString(undefined, { style: "currency", currency: node.currency })
+							: children}
 					</dd>
 				</dl>
 			);
+		}
 		case "button":
 			return (
 				<Button

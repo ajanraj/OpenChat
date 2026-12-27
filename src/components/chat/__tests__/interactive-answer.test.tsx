@@ -1,8 +1,11 @@
+import variant from "@jitl/quickjs-singlefile-browser-release-sync";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ChatStatus, ToolUIPart, UIMessage } from "ai";
+import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { INTERACTIVE_PROMPTS } from "@/lib/config/suggestions";
+import { createAnswerRuntime } from "@/lib/interactive-answer/runtime";
 import { summaryTextSchema } from "@/lib/interactive-answer/schema";
 import { parseFrame } from "@/lib/interactive-answer/view";
 import type { AnswerCommand, AnswerFrame } from "@/lib/interactive-answer/view";
@@ -175,6 +178,108 @@ describe("Interactive chat answers", () => {
 		workers[0].reply(frame(4));
 		expect(screen.getByRole("slider")).toHaveProperty("value", "4");
 		expect(screen.queryByText("Regenerate")).toBeNull();
+	});
+
+	it("offers regeneration for an empty or failed runtime and clears it after reset", async () => {
+		const onReload = vi.fn<(id: string) => void>();
+		render(chat([completed], onReload));
+		await screen.findByText(answer.summary);
+		workers[0].reply(parseFrame(JSON.stringify({
+			tree: { tag: "box", children: [
+				{ tag: "row", children: [] },
+				{ tag: "svg", label: "Star trails", children: [{ tag: "text", children: [] }] },
+			] },
+			state: "[]",
+		})));
+		expect(screen.getByText("Regenerate")).toBeTruthy();
+		const reset = screen.getByRole("button", { name: "Reset interactive answer" });
+		fireEvent.click(reset);
+		workers[1].reply(frame(4));
+		expect(screen.queryByText("Regenerate")).toBeNull();
+		fireEvent.change(screen.getByRole("slider"), { target: { value: "5" } });
+		workers[1].reply(null);
+		expect(screen.getByText(answer.summary)).toBeTruthy();
+		fireEvent.click(screen.getByText("Regenerate"));
+		expect(onReload).toHaveBeenCalledWith("reply");
+	});
+
+	it("keeps an empty preview loading until the final program has drawn", async () => {
+		const input = { ...answer, view: ["<box/>", slider] };
+		const { rerender } = render(chat([{
+			type: "tool-render_ui",
+			toolCallId: completed.toolCallId,
+			state: "input-streaming",
+			input,
+		}], noop, { status: "streaming" }));
+		await screen.findByText(answer.summary);
+		workers[0].reply({ tree: { tag: "box", children: [] }, state: "[]" });
+		rerender(chat([{ ...completed, input }], noop));
+		expect(screen.getByRole("status").textContent).toContain("Building interactive answer");
+		expect(screen.queryByText("Regenerate")).toBeNull();
+		workers[0].reply(frame(4));
+		expect(screen.getByRole("slider")).toHaveProperty("value", "4");
+	});
+
+	it("calculates and formats each person's share as the bill splitter streams", async () => {
+		const runtime = createAnswerRuntime(await newQuickJSWASMModuleFromVariant(variant));
+		const input = {
+			title: "Bill splitter",
+			summary: "Four people pay £23 each, including a 15% tip.",
+			setup: "const [bill,setBill]=useState(80), [tip,setTip]=useState(15), [n,setN]=useState(4)",
+			view: [
+				"<number label='Bill' min={0} max={9999} step={0.01} value={bill} onChange={setBill}/>",
+				"<slider label='Tip (%)' min={0} max={40} step={1} value={tip} onChange={setTip}/>",
+				slider,
+				"<value label='Per person' currency='GBP'>{bill*(1+tip/100)/n}</value>",
+			],
+		};
+		const money = new Intl.NumberFormat(undefined, { style: "currency", currency: "GBP" });
+		const respond = () => {
+			const worker = workers[0];
+			const command = worker.messages.shift();
+			if (!command) throw new Error("Expected a worker command");
+			worker.reply("program" in command
+				? runtime.update(command.program, command.state)
+				: runtime.dispatch(command));
+		};
+		try {
+			const { rerender } = render(chat([{
+				type: "tool-render_ui", toolCallId: completed.toolCallId,
+				state: "input-streaming", input,
+			}], noop, { status: "streaming" }));
+			await screen.findByText(input.summary);
+			respond();
+			const guests = screen.getByRole("slider", { name: "Guests" });
+			fireEvent.change(guests, { target: { value: "5" } });
+			respond();
+			rerender(chat([{ ...completed, input }], noop));
+			respond();
+			expect(screen.getByRole("slider", { name: "Guests" })).toBe(guests);
+			const share = screen.getByRole("definition");
+			expect(share.textContent).toBe(money.format(18.4));
+			fireEvent.change(screen.getByRole("slider", { name: "Tip (%)" }), { target: { value: "20" } });
+			respond();
+			expect(share.textContent).toBe(money.format(19.2));
+			fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "100" } });
+			respond();
+			expect(share.textContent).toBe(money.format(24));
+		} finally {
+			runtime.dispose();
+		}
+	});
+
+	it("keeps existing amounts intact when currency formatting cannot apply", () => {
+		render(<InteractiveAnswer part={completed} streaming={false} />);
+		workers[0].reply(parseFrame(JSON.stringify({
+			tree: { tag: "box", children: [
+				{ tag: "value", label: "Converted", currency: "USD", children: ["$12.50"] },
+				{ tag: "value", label: "Unit", currency: "$", children: ["9.25"] },
+				{ tag: "value", label: "Estimate", currency: "GBP", children: ["10", "–20"] },
+			] },
+			state: "[]",
+		})));
+		expect(screen.getAllByRole("definition").map((node) => node.textContent))
+			.toEqual(["$12.50", "9.25", "10–20"]);
 	});
 
 	it("restores the last edit when a pending worker scrolls out and back into view", () => {
