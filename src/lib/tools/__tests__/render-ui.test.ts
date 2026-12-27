@@ -1,4 +1,6 @@
+import { createGateway } from "@ai-sdk/gateway";
 import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import {
   convertToModelMessages,
   generateText,
@@ -8,7 +10,7 @@ import {
   toUIMessageStream,
 } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { parseChatMessages } from "@/lib/ai-sdk-utils";
 import { INTERACTIVE_PROMPTS } from "@/lib/config/suggestions";
@@ -18,6 +20,7 @@ import {
 } from "@/lib/interactive-answer/schema";
 import { messageText } from "@/lib/interactive-answer/text";
 import { compactMessagePartsForStorage } from "@/lib/message-parts-storage";
+import { getOpenRouterReasoningOptions } from "@/lib/model-utils";
 
 import { chatToolOptions, createRenderUITool } from "../render-ui";
 
@@ -129,9 +132,9 @@ describe("Interactive answers", () => {
       });
       const tool = createRenderUITool("gpt-6-luna");
       const result = await generateText({
-        model: openai.responses("gpt-6-luna"),
         prompt,
         ...chatToolOptions(
+          openai.responses("gpt-6-luna"),
           "System",
           { render_ui: tool, search: tool },
           question(prompt)
@@ -145,20 +148,87 @@ describe("Interactive answers", () => {
     }
   );
 
+  it.each(["deepseek/deepseek-v4-pro", "qwen/qwen3.8-max"])(
+    "requests only render_ui and preserves high reasoning on %s",
+    async (id) => {
+      const gateway = id === "deepseek/deepseek-v4-pro";
+      const reply = gateway
+        ? {
+            content: [],
+            usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+            finishReason: { unified: "stop" },
+          }
+        : {
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: "" },
+                finish_reason: "stop",
+              },
+            ],
+          };
+      const capture = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json(reply));
+      const settings = { apiKey: "test", fetch: capture };
+      const model = gateway
+        ? createGateway(settings)(id)
+        : createOpenRouter(settings)(id);
+      const tool = createRenderUITool(id);
+      await generateText({
+        prompt: billPrompt,
+        ...chatToolOptions(
+          model,
+          "System",
+          { render_ui: tool, search: tool },
+          question(billPrompt)
+        ),
+        reasoning: "high",
+        providerOptions: {
+          openrouter: getOpenRouterReasoningOptions(id, "high"),
+        },
+      });
+      const request: unknown = await new Request(
+        ...capture.mock.calls[0]
+      ).json();
+      expect(request).toMatchObject(
+        gateway
+          ? {
+              reasoning: "high",
+              toolChoice: { type: "auto" },
+              tools: [{ name: "render_ui" }],
+            }
+          : {
+              reasoning: { enabled: true, effort: "high" },
+              tool_choice: "auto",
+              tools: [{ function: { name: "render_ui" } }],
+            }
+      );
+      expect(JSON.stringify(request)).toContain("Call render_ui exactly once");
+    }
+  );
+
   it("leaves edited prompts and non-interactive models free to answer in text", () => {
+    const model = new MockLanguageModelV4({ provider: "openai.responses" });
     const tools = { render_ui: createRenderUITool(modelId) };
     const normal = chatToolOptions(
+      model,
       "System",
       tools,
       question(`${billPrompt}, as Python code only`)
     );
     expect(normal.toolChoice).toBeUndefined();
     expect(normal.instructions).toContain("render_ui");
-    const unsupported = chatToolOptions("System", {}, question(billPrompt));
+    const unsupported = chatToolOptions(
+      model,
+      "System",
+      {},
+      question(billPrompt)
+    );
     expect(unsupported.toolChoice).toBeUndefined();
     expect(unsupported.instructions).toBe("System");
     expect(
-      chatToolOptions("System", tools, {
+      chatToolOptions(model, "System", tools, {
         ...question(billPrompt),
         role: "assistant",
       }).toolChoice
@@ -204,9 +274,9 @@ describe("Interactive answers", () => {
       },
     });
     const result = streamText({
-      model,
       prompt: billPrompt,
       ...chatToolOptions(
+        model,
         "System",
         { render_ui: createRenderUITool(modelId) },
         question(billPrompt)

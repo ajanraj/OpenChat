@@ -1159,9 +1159,9 @@ export const Route = createFileRoute("/api/chat")({
 
                 const startStream = async () =>
                   streamText({
-                    model: modelForStream,
                     messages: await convertToModelMessages(messages),
                     ...chatToolOptions(
+                      modelForStream,
                       finalSystemPrompt,
                       toolset,
                       messages.at(-1)
