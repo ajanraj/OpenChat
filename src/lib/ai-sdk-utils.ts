@@ -181,9 +181,8 @@ const isMessagePart = (part: unknown): part is { type: string } =>
   "type" in part &&
   typeof part.type === "string";
 
-/** True for an array of `{ type: string }` parts, the shape stored in `messages.parts`. */
-const isMessagePartList = (value: unknown): value is UIMessage["parts"] =>
-  Array.isArray(value) && value.every(isMessagePart);
+const hasStoredParts = (value: unknown): value is UIMessage["parts"] =>
+  Array.isArray(value) && value.length > 0 && value.every(isMessagePart);
 
 // Only completed v4 tool calls can be replayed. Display notices stay in the
 // transcript. Leave other parts, including malformed ones, for SDK validation.
@@ -230,12 +229,12 @@ export const parseChatMessages = async (messages: unknown[]) => {
     : undefined;
 };
 
-/**
- * Convert Convex message document to AI SDK UIMessage format
- */
+/** Older imports stored the entire turn in content without structured parts. */
 export const convertConvexToAISDK = (msg: Doc<"messages">): UIMessage => ({
   id: msg._id,
   role: msg.role,
-  parts: isMessagePartList(msg.parts) ? msg.parts : [],
+  parts: hasStoredParts(msg.parts)
+    ? msg.parts
+    : [{ type: "text", text: msg.content }],
   metadata: msg.metadata,
 });

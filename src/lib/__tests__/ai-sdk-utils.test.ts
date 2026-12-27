@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import type { Id, TableNames } from "@/convex/_generated/dataModel";
 
 import {
   convertAttachmentsToFileParts,
+  convertConvexToAISDK,
   createPartsFromAIResponse,
   extractAttachmentsFromParts,
   extractReasoningFromParts,
@@ -10,6 +14,9 @@ import {
   parseChatMessages,
 } from "../ai-sdk-utils";
 import type { Attachment } from "../ai-sdk-utils";
+
+const testId = <Table extends TableNames>(id: string): Id<Table> =>
+  z.custom<Id<Table>>((value) => typeof value === "string").parse(id);
 
 describe("chat request messages", () => {
   const text = { type: "text", text: "Hello" };
@@ -26,6 +33,45 @@ describe("chat request messages", () => {
     },
     output: "Displayed",
   };
+
+  const stored = {
+    _id: testId<"messages">("messages:1"),
+    _creationTime: 1,
+    chatId: testId<"chats">("chats:1"),
+    role: "user" as const,
+    content: "What is 2 + 2?",
+    metadata: {},
+  };
+
+  it("continues an imported chat whose earlier turns only have content", async () => {
+    const question = convertConvexToAISDK(stored);
+    const reply = convertConvexToAISDK({
+      ...stored,
+      _id: testId<"messages">("messages:2"),
+      role: "assistant",
+      content: "Four.",
+      parts: [],
+    });
+    await expect(
+      parseChatMessages([question, reply, user])
+    ).resolves.toMatchObject([
+      { role: "user", parts: [{ type: "text", text: stored.content }] },
+      { role: "assistant", parts: [{ type: "text", text: "Four." }] },
+      user,
+    ]);
+    await expect(
+      parseChatMessages([{ ...user, parts: [] }])
+    ).resolves.toBeUndefined();
+  });
+
+  it("preserves structured parts when a message also has search text", () => {
+    const message = convertConvexToAISDK({
+      ...stored,
+      role: "assistant",
+      parts: [answer],
+    });
+    expect(message.parts).toStrictEqual([answer]);
+  });
 
   it.each([
     null,
