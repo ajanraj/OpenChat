@@ -5,6 +5,7 @@ import type {
   ToolUIPart,
   UIMessage,
 } from "ai";
+import { z } from "zod";
 
 import { interactiveAnswerSchema, summaryTextSchema } from "./schema";
 
@@ -42,24 +43,35 @@ export const messageText = (parts: UIMessage["parts"]): string => {
   return text;
 };
 
-// OpenAI expands a parallel call into numbered children. Do not assume all
-// siblings arrived just because each of the calls we saw has a result.
-const hasAllChildren = (step: UIMessage["parts"]) => {
+const batchSchema = z.object({
+  toolCallId: z.string().min(1),
+  count: z.int().positive(),
+});
+
+// OpenAI numbers the children of a parallel call, but they can arrive in any order.
+const hasAllChildren = (
+  step: UIMessage["parts"],
+  batches: ReadonlyMap<string, number>
+) => {
+  if (batches.size === 0) {
+    return true;
+  }
   const tools = step.filter(isToolUIPart);
-  const batch = tools[0]?.callProviderMetadata?.openai?.parallelToolCall;
-  if (
-    typeof batch !== "object" ||
-    batch === null ||
-    !("count" in batch) ||
-    batch.count !== tools.length
-  ) {
+  const ids = new Set(tools.map((tool) => tool.toolCallId));
+  if (ids.size !== tools.length) {
     return false;
   }
-  const { toolCallId } = batch;
-  return (
-    typeof toolCallId === "string" &&
-    tools.every((tool, index) => tool.toolCallId === `${toolCallId}_${index}`)
-  );
+  for (const [id, count] of batches) {
+    if (count > ids.size) {
+      return false;
+    }
+    for (let index = 0; index < count; index += 1) {
+      if (!ids.delete(`${id}_${index}`)) {
+        return false;
+      }
+    }
+  }
+  return true;
 };
 
 const canReplayView = (
@@ -73,18 +85,28 @@ const canReplayView = (
 
 const historyStep = (step: UIMessage["parts"], toolModelId?: string) => {
   let replacedCall = false;
-  let hadBatch = false;
+  const batches = new Map<string, number>();
   // Even an interrupted batch can include the view in a sibling's metadata.
   // Replay individual calls without the original wrapper.
-  const withoutBatch = (metadata: ProviderMetadata): ProviderMetadata =>
-    Object.fromEntries(
-      Object.entries(metadata).map(
-        ([provider, { parallelToolCall, ...rest }]) => {
-          hadBatch ||= parallelToolCall !== undefined;
-          return [provider, rest];
-        }
-      )
-    );
+  const withoutBatch = (metadata: ProviderMetadata): ProviderMetadata => {
+    const clean = { ...metadata };
+    for (const [provider, details] of Object.entries(metadata)) {
+      const { parallelToolCall, ...rest } = details;
+      if (parallelToolCall === undefined) {
+        continue;
+      }
+      clean[provider] = rest;
+      const batch = batchSchema.safeParse(parallelToolCall).data;
+      if (!batch) {
+        replacedCall = true;
+        continue;
+      }
+      const count = batches.get(batch.toolCallId);
+      replacedCall ||= count !== undefined && count !== batch.count;
+      batches.set(batch.toolCallId, batch.count);
+    }
+    return clean;
+  };
 
   const parts: UIMessage["parts"] = [];
   for (const part of step) {
@@ -125,7 +147,7 @@ const historyStep = (step: UIMessage["parts"], toolModelId?: string) => {
   const hasOutput = parts.some(
     (part) => part.type === "text" || isToolUIPart(part)
   );
-  return replacedCall || !hasOutput || (hadBatch && !hasAllChildren(step))
+  return replacedCall || !hasOutput || !hasAllChildren(step, batches)
     ? parts.filter(
         ({ type }) => type !== "reasoning" && type !== "reasoning-file"
       )

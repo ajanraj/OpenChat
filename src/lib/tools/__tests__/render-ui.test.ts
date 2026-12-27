@@ -373,6 +373,43 @@ describe("Interactive answers", () => {
     expect(JSON.stringify(partial)).not.toContain("render_ui");
   });
 
+  it.each([
+    ["batch_1", "batch_0", true],
+    ["batch_0", "batch_1", true],
+    ["batch_0", "batch_0", false],
+    ["batch_1", "other_0", false],
+  ] as const)(
+    "checks parallel calls %s and %s by ID, even with late metadata",
+    async (first, second, complete) => {
+      const search = {
+        type: "tool-search",
+        state: "output-available",
+        input: { query: "tip" },
+        output: "15%",
+      };
+      const reasoning = storedItem("reasoning", "rs_batch");
+      const parts = [
+        reasoning,
+        { ...search, toolCallId: first },
+        {
+          ...search,
+          toolCallId: second,
+          resultProviderMetadata: {
+            openai: { parallelToolCall: { toolCallId: "batch", count: 2 } },
+          },
+        },
+      ];
+      const history = await parseChatMessages([
+        { id: "reply", role: "assistant", parts },
+      ]);
+      expect(history?.[0]?.parts).toMatchObject([
+        ...(complete ? [reasoning] : []),
+        { toolCallId: first },
+        { toolCallId: second },
+      ]);
+    }
+  );
+
   it("can continue a chat after the user stops a tool call", async () => {
     const history = await replay([
       {
