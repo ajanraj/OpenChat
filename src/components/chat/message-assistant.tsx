@@ -6,6 +6,7 @@ import {
 	FilePdf,
 	GitBranch,
 } from "@phosphor-icons/react";
+import { CatchBoundary } from "@tanstack/react-router";
 import type {
 	DynamicToolUIPart,
 	FileUIPart,
@@ -60,6 +61,8 @@ import {
 	getConnectorTypeFromToolName,
 	isConnectorTool,
 } from "@/lib/config/tools";
+import { plainAnswerPart } from "@/lib/interactive-answer/schema";
+import { isPlainAnswer } from "@/lib/interactive-answer/text";
 import type { ConnectorType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { Message as MessageSchema } from "../../../convex/schema/message";
@@ -540,6 +543,12 @@ type MessageAssistantProps = {
 	readOnly?: boolean;
 };
 
+const InteractiveAnswer = lazy(() =>
+	import("./interactive-answer").then((mod) => ({
+		default: mod.InteractiveAnswer,
+	})),
+);
+
 const Markdown = lazy(() =>
 	import("@/components/prompt-kit/markdown").then((mod) => ({
 		default: mod.Markdown,
@@ -555,6 +564,9 @@ const renderTextPart = (
 ) => {
 	if (!part.text.trim()) {
 		return null;
+	}
+	if (isPlainAnswer(part)) {
+		return <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{part.text}</div>;
 	}
 
 	return (
@@ -676,7 +688,25 @@ const renderToolPart = (
 	part: ToolUIPart,
 	index: number,
 	id: string,
+	streaming: boolean,
 ) => {
+	if (part.type === "tool-render_ui") {
+		return (
+			<CatchBoundary
+				errorComponent={() => (
+					<div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+						{plainAnswerPart(part)?.text ?? "The interactive answer couldn’t load. Try reloading this chat."}
+					</div>
+				)}
+				getResetKey={() => part.toolCallId}
+			>
+				<React.Suspense fallback={<Loader text="Building interactive answer" />}>
+					<InteractiveAnswer part={part} streaming={streaming} />
+				</React.Suspense>
+			</CatchBoundary>
+		);
+	}
+
 	const extendedPart = part as ExtendedToolUIPart;
 	const toolType = part.type.replace("tool-", "");
 	const anyPart = part as Record<string, unknown>;
@@ -853,7 +883,7 @@ const renderPartDirectly = (
 
 		default:
 			if (part.type.startsWith("tool-")) {
-				return renderToolPart(part as ToolUIPart, index, id);
+				return renderToolPart(part as ToolUIPart, index, id, isAnimating);
 			}
 			if (isErrorPart(part)) {
 				return renderErrorPart(part);
@@ -949,8 +979,8 @@ const renderPartInChainOfThought = (
 								getConnectorTypeFromToolName(toolType) as ConnectorType,
 							).displayName,
 					)
-					: toolType;
-				const toolNode = renderToolPart(toolPart, index, id);
+					: toolType === "render_ui" ? "Interactive answer" : toolType;
+				const toolNode = renderToolPart(toolPart, index, id, isAnimating);
 
 				return (
 					<ChainOfThoughtStep key={partKey} label={toolLabel} status="complete">

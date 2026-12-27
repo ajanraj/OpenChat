@@ -1,6 +1,7 @@
 import type { ChatStatus } from "ai";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { Checkbox } from "@/components/ui/checkbox";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ChatInput } from "../chat-input";
 
@@ -64,6 +65,20 @@ function renderInput(initial: InputState) {
 	const textarea = screen.getByRole<HTMLTextAreaElement>("textbox");
 	return { button, textarea, stop, onSendAction, update: (next: InputState) => rerender(input(next)) };
 }
+
+describe("Chat input keyboard focus", () => {
+	it("leaves Space with an answer checkbox while keeping type-to-focus elsewhere", () => {
+		const { textarea } = renderInput({});
+		render(<section data-interactive-answer=""><Checkbox aria-label="Packed" /></section>);
+		const checkbox = screen.getByRole("checkbox");
+		checkbox.focus();
+		fireEvent.keyDown(checkbox, { key: " " });
+		expect(document.activeElement).toBe(checkbox);
+		checkbox.blur();
+		fireEvent.keyDown(document.body, { key: "a" });
+		expect(document.activeElement).toBe(textarea);
+	});
+});
 
 describe("Signed-out chat input", () => {
 	it("announces the session check, then offers sign-in without requiring a draft", () => {

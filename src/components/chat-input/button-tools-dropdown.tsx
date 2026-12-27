@@ -18,9 +18,9 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { MODELS_OPTIONS } from "@/lib/config/models";
 import { CONNECTOR_CONFIGS, SUPPORTED_CONNECTORS } from "@/lib/config/tools";
 import { classifyError } from "@/lib/error-utils";
+import { supportsToolCalling } from "@/lib/model-utils";
 import type { ConnectorType } from "@/lib/types";
 import { useUser } from "@/providers/user-provider";
 import { api } from "../../../convex/_generated/api";
@@ -128,13 +128,7 @@ function BaseButtonToolsDropdown({
 	);
 	const [togglingType, setTogglingType] = useState<ConnectorType | null>(null);
 
-	const isToolCallingAvailable = useMemo(
-		() =>
-			MODELS_OPTIONS.find((m) => m.id === selectedModel)?.features?.find(
-				(f) => f.id === "tool-calling",
-			)?.enabled === true,
-		[selectedModel],
-	);
+	const isToolCallingAvailable = supportsToolCalling(selectedModel);
 
 	const rows: ConnectorRow[] = useMemo(() => {
 		const byType = new Map<ConnectorType, ConnectorRow>();

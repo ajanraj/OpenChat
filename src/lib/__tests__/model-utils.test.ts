@@ -16,6 +16,7 @@ import {
   requiresUserApiKey,
   resolveReasoningEffort,
   supportsReasoningEffort,
+  supportsToolCalling,
 } from "../model-utils";
 
 type Model = (typeof MODELS)[number];
@@ -30,6 +31,24 @@ const findModel = (predicate: (model: Model) => boolean): Model => {
 };
 
 describe("model-utils", () => {
+  it("offers interactive answers only on active tool-capable models", () => {
+    expect(supportsToolCalling("missing")).toBeFalsy();
+    expect(
+      supportsToolCalling(findModel((m) => m.retired === true).id)
+    ).toBeFalsy();
+    expect(
+      supportsToolCalling(
+        findModel((m) => m.features.some((f) => f.id === "image-generation")).id
+      )
+    ).toBeFalsy();
+    const model = findModel(
+      (m) =>
+        m.retired !== true &&
+        m.features.some((f) => f.id === "tool-calling" && f.enabled)
+    );
+    expect(supportsToolCalling(model.id)).toBeTruthy();
+  });
+
   describe(supportsReasoningEffort, () => {
     it("returns false for non-existent model", () => {
       expect(supportsReasoningEffort("non-existent-model")).toBeFalsy();

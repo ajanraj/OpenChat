@@ -40,6 +40,7 @@ import {
   createStreamingError,
   shouldShowInConversation,
 } from "@/lib/error-utils";
+import { answerHistory, messageText } from "@/lib/interactive-answer/text";
 import {
   createMessageCreditTracker,
   shouldRefundGeneration,
@@ -50,6 +51,7 @@ import { authMiddleware, getServerRouteSecret } from "@/lib/middleware/auth";
 import {
   getOpenRouterReasoningOptions,
   resolveReasoningEffort,
+  supportsToolCalling,
 } from "@/lib/model-utils";
 import {
   getOpenAIStreamModel,
@@ -64,6 +66,7 @@ import {
 import type { DetectedError } from "@/lib/provider-error-detector";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import { uploadBlobToR2 } from "@/lib/server-upload-helpers";
+import { renderUITool } from "@/lib/tools/render-ui";
 import { createMeteredSearchTool } from "@/lib/tools/search-credit-metering";
 
 type ChatModel = (typeof MODELS_MAP)[string];
@@ -652,15 +655,6 @@ const shouldEnableThinking = (modelId: string): boolean => {
   return reasoningFeature?.enabled === true;
 };
 
-/**
- * Helper function to check if a model supports tool calling
- * based on its features configuration
- */
-const supportsToolCalling = (selectedModel: ChatModel): boolean =>
-  selectedModel.features?.some(
-    (feature) => feature.id === "tool-calling" && feature.enabled
-  ) ?? false;
-
 type ProviderOptions = NonNullable<
   Parameters<typeof streamText>[0]["providerOptions"]
 >;
@@ -1034,14 +1028,14 @@ export const Route = createFileRoute("/api/chat")({
           const basePrompt = hasText(personaId)
             ? PERSONAS_MAP[personaId]?.prompt
             : undefined;
-          const enableTools =
-            supportsToolCalling(selectedModel) &&
-            connectorsStatus.enabled.length > 0;
+          const supportsTools = supportsToolCalling(selectedModel.id);
+          const enableConnectors =
+            supportsTools && connectorsStatus.enabled.length > 0;
           const finalSystemPrompt = buildSystemPrompt(
             user,
             basePrompt,
             enableSearch,
-            enableTools,
+            enableConnectors,
             timezone,
             undefined,
             undefined,
@@ -1114,6 +1108,9 @@ export const Route = createFileRoute("/api/chat")({
                 let closeTransport: (() => void) | undefined;
 
                 const toolset: Record<string, Tool> = {};
+                if (supportsTools) {
+                  toolset.render_ui = renderUITool;
+                }
 
                 const meteredSearchTool = createMeteredSearchTool({
                   enableSearch: Boolean(enableSearch),
@@ -1161,10 +1158,7 @@ export const Route = createFileRoute("/api/chat")({
                   }
                 }
 
-                if (
-                  supportsToolCalling(selectedModel) &&
-                  connectorsStatus.enabled.length > 0
-                ) {
+                if (enableConnectors) {
                   toolset.create_agent = createAgentTool({
                     userId: user._id,
                     availableToolkits: connectorsStatus.enabled,
@@ -1180,7 +1174,9 @@ export const Route = createFileRoute("/api/chat")({
                   streamText({
                     model: modelForStream,
                     instructions: finalSystemPrompt,
-                    messages: await convertToModelMessages(messages),
+                    messages: await convertToModelMessages(
+                      answerHistory(messages, supportsTools)
+                    ),
                     tools: toolset,
                     stopWhen: isStepCount(20),
                     // AI SDK 7 maps this standardized value into each provider's request.
@@ -1430,10 +1426,7 @@ export const Route = createFileRoute("/api/chat")({
                 cachedInputTokens: finalUsage.cachedInputTokens,
               };
 
-              const capturedText = sanitizedParts
-                .filter((part) => part.type === "text")
-                .map((part) => part.text)
-                .join("");
+              const capturedText = messageText(sanitizedParts);
 
               // Platform credits were charged when the request started
               await client.mutation(api.messages.saveAssistantMessage, {

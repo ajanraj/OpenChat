@@ -5,6 +5,7 @@ import {
   LightbulbIcon,
   NotepadIcon,
   PaintBrushIcon,
+  SlidersHorizontalIcon,
   SparkleIcon,
 } from "@phosphor-icons/react/dist/ssr";
 
@@ -20,6 +21,19 @@ export const SUGGESTIONS = [
       "Summarize the benefits of meditation",
     ],
     icon: NotepadIcon,
+  },
+  {
+    label: "Interactive",
+    highlight: "Make",
+    prompt: "Make",
+    requiresTools: true,
+    items: [
+      "Make a bill splitter with sliders for the tip and group size",
+      "Make an interactive diagram showing why star trails curve",
+      "Make a short quiz to practise Spanish vocabulary",
+      "Make a chart of how my savings grow as I change my monthly deposit",
+    ],
+    icon: SlidersHorizontalIcon,
   },
   {
     label: "Code",
@@ -94,3 +108,8 @@ export const SUGGESTIONS = [
     icon: LightbulbIcon,
   },
 ];
+
+export const getSuggestions = (toolsEnabled: boolean) =>
+  toolsEnabled
+    ? SUGGESTIONS
+    : SUGGESTIONS.filter((group) => group.requiresTools !== true);

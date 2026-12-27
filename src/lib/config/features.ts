@@ -64,5 +64,5 @@ export const IMAGE_GENERATION_FEATURE = {
 export const TOOL_CALLING_FEATURE = {
   id: "tool-calling",
   enabled: true,
-  label: "Supports tool calling (web search & connectors)",
+  label: "Supports tools for interactive answers, web search and connectors",
 };

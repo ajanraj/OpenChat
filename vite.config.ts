@@ -41,6 +41,8 @@ const config = defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
+        // Load the sandbox only when the first interactive answer is in view.
+        globIgnores: ["**/node_modules/**/*", "**/answer.worker-*.js"],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: null,
         runtimeCaching: [

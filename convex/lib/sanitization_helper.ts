@@ -1,3 +1,5 @@
+import { plainAnswerPart } from "../../src/lib/interactive-answer/schema";
+
 /**
  * Sanitization utilities for public sharing and data export
  *
@@ -14,6 +16,24 @@ export interface SanitizationOptions {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+// Provider metadata can repeat the arguments of *other* calls in the same
+// batch. Copy only the fields the public renderer and fork history need.
+const TOOL_FIELDS = new Set(["toolCallId", "callId", "toolName", "state"]);
+const TOOL_PAYLOADS = new Set(["input", "output", "error", "errorText"]);
+const publicTool = (part: Record<string, unknown>, type: string) => {
+  const visible: Record<string, unknown> = { type };
+  for (const [key, value] of Object.entries(part)) {
+    if (TOOL_FIELDS.has(key) && typeof value === "string") {
+      visible[key] = value;
+    } else if (TOOL_PAYLOADS.has(key)) {
+      const search =
+        type === "tool-search" && (key === "input" || key === "output");
+      visible[key] = search ? value : "REDACTED";
+    }
+  }
+  return visible;
+};
+
 /** Sanitizes one message part; see sanitizeMessageParts. */
 const sanitizePart = <Part>(
   p: Part,
@@ -25,23 +45,17 @@ const sanitizePart = <Part>(
     }
     const { type } = p;
 
-    // Redact sensitive tool use info (except tool-search which is public)
-    if (
-      typeof type === "string" &&
-      type.startsWith("tool-") &&
-      type !== "tool-search"
-    ) {
-      const cloned: Record<string, unknown> = { ...p };
-      if ("input" in cloned) {
-        cloned.input = "REDACTED";
-      }
-      if ("output" in cloned) {
-        cloned.output = "REDACTED";
-      }
-      if ("error" in cloned) {
-        cloned.error = "REDACTED";
-      }
-      return cloned;
+    // Only the visible text travels to public links and forks. A program may
+    // contain private data that the user never saw in the rendered interface.
+    if (type === "tool-render_ui") {
+      return plainAnswerPart(p) ?? { type: "redacted" };
+    }
+
+    if (type === "dynamic-tool") {
+      return { type: "redacted" };
+    }
+    if (typeof type === "string" && type.startsWith("tool-")) {
+      return publicTool(p, type);
     }
 
     // Hide files/images if requested
@@ -60,7 +74,7 @@ const sanitizePart = <Part>(
  * Sanitizes message parts for public sharing by redacting sensitive information
  *
  * This function handles:
- * - Tool call redaction: inputs, outputs, and errors are replaced with 'REDACTED'
+ * - Only search results, search queries and completed answer summaries are shared from tools.
  * - File URL redaction: URLs replaced with 'redacted' when hideFiles is true
  * - Error handling: fails closed with safe placeholder on processing errors
  *

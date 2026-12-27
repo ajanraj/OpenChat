@@ -115,6 +115,107 @@ describe(sanitizeMessageParts, () => {
         { title: "Weather", url: "https://weather.com" },
       ]);
     });
+
+    it("removes batched tool input from sibling search and connector metadata", () => {
+      const search = {
+        type: "tool-search",
+        toolCallId: "search",
+        state: "output-available",
+        input: { query: "flour" },
+        output: { results: [] },
+      };
+      const input = {
+        title: "Bagels",
+        summary: "Makes seven.",
+        setup: "private",
+        view: ["private"],
+      };
+      const metadata = {
+        openai: {
+          parallelToolCall: {
+            input: JSON.stringify({
+              tool_uses: [
+                {
+                  recipient_name: "functions.search",
+                  parameters: search.input,
+                },
+                { recipient_name: "functions.render_ui", parameters: input },
+              ],
+            }),
+          },
+        },
+      };
+      const result = sanitizeMessageParts(
+        [
+          { ...search, callProviderMetadata: metadata },
+          {
+            type: "tool-render_ui",
+            state: "output-available",
+            input,
+            output: "Displayed",
+          },
+          {
+            type: "tool-create_agent",
+            toolCallId: "agent",
+            callProviderMetadata: metadata,
+            resultProviderMetadata: metadata,
+            rawInput: "private",
+            errorText: "private",
+          },
+          {
+            type: "dynamic-tool",
+            toolName: "render_ui",
+            input,
+            providerMetadata: metadata,
+          },
+        ],
+        { hideFiles: false }
+      );
+      expect(result).toStrictEqual([
+        search,
+        { type: "text", format: "plain", text: "Bagels\nMakes seven." },
+        {
+          type: "tool-create_agent",
+          toolCallId: "agent",
+          errorText: "REDACTED",
+        },
+        { type: "redacted" },
+      ]);
+    });
+
+    it("shares only the completed display content, never raw or rejected input", () => {
+      const answer = {
+        type: "tool-render_ui",
+        toolCallId: "ui",
+        state: "output-available",
+        input: {
+          title: "Packing",
+          summary: "Bring shoes.",
+          setup: "private",
+          view: ["private"],
+        },
+        output: "Displayed",
+      };
+      const result = sanitizeMessageParts(
+        [
+          {
+            ...answer,
+            rawInput: "private",
+            callProviderMetadata: { secret: true },
+          },
+          { ...answer, state: "output-error", errorText: "private" },
+          { ...answer, input: { secret: "private" } },
+          { ...answer, output: { secret: "private" } },
+        ],
+        { hideFiles: true }
+      );
+      expect(result).toStrictEqual([
+        { type: "text", format: "plain", text: "Packing\nBring shoes." },
+        { type: "redacted" },
+        { type: "redacted" },
+        { type: "redacted" },
+      ]);
+    });
   });
 
   describe("file redaction", () => {

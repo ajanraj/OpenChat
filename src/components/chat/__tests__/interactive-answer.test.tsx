@@ -1,0 +1,163 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ToolUIPart } from "ai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AnswerCommand, AnswerFrame } from "@/lib/interactive-answer/view";
+import { InteractiveAnswer } from "../interactive-answer";
+
+const setup = "const [n, setN] = useState(4)";
+const slider =
+	"<slider label='Guests' min={1} max={9} step={1} onChange={setN} value={n}/>";
+const answer = {
+	title: "Dinner",
+	summary: "For four guests, use 400 g of rice.",
+	setup,
+	view: [slider, "<value label='Rice'>{100*n} g</value>"],
+};
+const completed: ToolUIPart = {
+	type: "tool-render_ui",
+	toolCallId: "dinner",
+	state: "output-available",
+	input: answer,
+	output: "Displayed",
+};
+
+const frame = (value: number): AnswerFrame => ({
+	tree: {
+		tag: "slider",
+		label: "Guests",
+		min: 1,
+		max: 9,
+		step: 1,
+		value,
+		onChange: "guests",
+		children: [],
+	},
+	state: JSON.stringify([value]),
+});
+
+// Control reply order to exercise a slow worker without relying on timeouts.
+const workers: TestWorker[] = [];
+class TestWorker extends EventTarget {
+	messages: AnswerCommand[] = [];
+	terminate = vi.fn<() => void>();
+
+	constructor() {
+		super();
+		workers.push(this);
+	}
+
+	postMessage(command: AnswerCommand) {
+		this.messages.push(command);
+	}
+
+	reply(data: AnswerFrame | null) {
+		act(() => {
+			this.dispatchEvent(new MessageEvent("message", { data }));
+		});
+	}
+}
+
+describe("Interactive chat answers", () => {
+	beforeEach(() => {
+		workers.length = 0;
+		vi.stubGlobal("Worker", TestWorker);
+		vi.stubGlobal("IntersectionObserver", undefined);
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("keeps controls mounted as tokens arrive and never rolls back a more recent edit", () => {
+		const partial: ToolUIPart = {
+			type: "tool-render_ui",
+			toolCallId: "dinner",
+			state: "input-streaming",
+			input: { ...answer, view: [slider, "<v"] },
+		};
+		const { rerender } = render(<InteractiveAnswer part={partial} streaming />);
+		const worker = workers[0];
+		worker.reply(frame(4));
+		const input = screen.getByRole("slider", { name: "Guests" });
+		fireEvent.change(input, { target: { value: "5" } });
+		fireEvent.change(input, { target: { value: "6" } });
+		worker.reply(frame(5));
+		expect(input).toHaveProperty("value", "6");
+		rerender(
+			<InteractiveAnswer
+				part={{ ...partial, input: { ...answer, view: [slider, "<value"] } }}
+				streaming
+			/>,
+		);
+		rerender(<InteractiveAnswer part={completed} streaming={false} />);
+		expect(workers).toHaveLength(1);
+		expect(worker.messages).toMatchObject([
+			{ program: { setup, view: [slider] } },
+			{ handler: "guests", value: 5 },
+			{ handler: "guests", value: 6 },
+			{ program: { setup, view: answer.view } },
+		]);
+		worker.reply(frame(6));
+		worker.reply(frame(6));
+		expect(screen.getByRole("slider")).toBe(input);
+		expect(input).toHaveProperty("value", "6");
+	});
+
+	it("waits until completion if setup arrives after the JSX", () => {
+		const { title, summary, view } = answer;
+		const { rerender } = render(
+			<InteractiveAnswer
+				streaming
+				part={{
+					type: "tool-render_ui",
+					toolCallId: "dinner",
+					state: "input-streaming",
+					input: { title, summary, view, setup: "const [n," },
+				}}
+			/>,
+		);
+		expect(workers).toHaveLength(0);
+		rerender(
+			<InteractiveAnswer
+				part={{ ...completed, input: { title, summary, view, setup } }}
+				streaming={false}
+			/>,
+		);
+		expect(workers[0].messages).toMatchObject([{ program: { setup, view } }]);
+	});
+
+	it("keeps the text alternative on worker failure and can reset to a clean runtime", () => {
+		const { unmount } = render(<InteractiveAnswer part={completed} streaming={false} />);
+		workers[0].reply(null);
+		expect(screen.getByText(answer.summary)).toBeTruthy();
+		expect(screen.getByRole("status").textContent).toContain("couldn’t load");
+		expect(workers[0].terminate).toHaveBeenCalledOnce();
+		fireEvent.click(screen.getByRole("button", { name: "Reset interactive answer" }));
+		workers[1].reply(frame(4));
+		expect(screen.getByRole("slider")).toHaveProperty("value", "4");
+		unmount();
+		expect(workers[1].terminate).toHaveBeenCalledOnce();
+	});
+
+	it("never runs interrupted or damaged tool input from history", () => {
+		const { rerender } = render(
+			<InteractiveAnswer
+				part={{
+					type: "tool-render_ui",
+					toolCallId: "call",
+					state: "input-available",
+					input: answer,
+				}}
+				streaming={false}
+			/>,
+		);
+		expect(screen.getByText(answer.summary)).toBeTruthy();
+		rerender(
+			<InteractiveAnswer
+				part={{ ...completed, input: { ...answer, view: [] } }}
+				streaming={false}
+			/>,
+		);
+		expect(screen.getByRole("status").textContent).toContain("couldn’t load");
+		expect(workers).toHaveLength(0);
+	});
+});
