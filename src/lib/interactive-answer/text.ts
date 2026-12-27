@@ -7,13 +7,10 @@ import type {
 } from "ai";
 import { z } from "zod";
 
-import { interactiveAnswerSchema, summaryTextSchema } from "./schema";
+import { answerProgram, summaryTextSchema, wasDisplayed } from "./schema";
 
 export const isPlainAnswer = (part: object) =>
   "format" in part && part.format === "plain";
-
-const wasDisplayed = (part: ToolUIPart | DynamicToolUIPart) =>
-  part.state === "output-available" && part.output === "Displayed";
 
 // The private chat still displays a valid summary if rendering failed.
 const visibleAnswer = (part: ToolUIPart | DynamicToolUIPart) =>
@@ -80,8 +77,7 @@ const canReplayView = (
 ) =>
   toolModelId !== undefined &&
   part.toolMetadata?.modelId === toolModelId &&
-  wasDisplayed(part) &&
-  interactiveAnswerSchema.safeParse(part.input).success;
+  answerProgram(part) !== undefined;
 
 const historyStep = (step: UIMessage["parts"], toolModelId?: string) => {
   let replacedCall = false;

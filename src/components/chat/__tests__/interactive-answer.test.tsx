@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { ToolUIPart, UIMessage } from "ai";
+import type { ChatStatus, ToolUIPart, UIMessage } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { INTERACTIVE_PROMPTS } from "@/lib/config/suggestions";
@@ -67,6 +67,32 @@ class TestWorker extends EventTarget {
 	}
 }
 
+const noop = () => undefined;
+const chat = (
+	parts: UIMessage["parts"],
+	onReload: (id: string) => void,
+	{
+		status = "ready",
+		prompt = INTERACTIVE_PROMPTS[0],
+		selectedModel = "claude-4-5-sonnet-reasoning",
+	}: { status?: ChatStatus; prompt?: string; selectedModel?: string } = {},
+) => (
+	<TooltipProvider>
+		<Conversation
+			messages={[
+				{ id: "request", role: "user", parts: [{ type: "text", text: prompt }] },
+				{ id: "reply", role: "assistant", model: "claude-4-5-sonnet-reasoning", parts },
+			]}
+			onBranch={noop}
+			onDelete={noop}
+			onEdit={noop}
+			onReload={onReload}
+			selectedModel={selectedModel}
+			status={status}
+		/>
+	</TooltipProvider>
+);
+
 describe("Interactive chat answers", () => {
 	beforeEach(() => {
 		workers.length = 0;
@@ -80,50 +106,75 @@ describe("Interactive chat answers", () => {
 
 	it("offers regeneration with the current model only after a starter finishes without a view", async () => {
 		const onReload = vi.fn<(id: string) => void>();
-		const originalReload = vi.fn();
-		const actions = { onBranch: vi.fn(), onDelete: vi.fn(), onEdit: vi.fn() };
+		const originalReload = vi.fn<(id: string) => void>();
 		const reply: UIMessage["parts"] = [
 			{ type: "step-start" },
 			{ type: "custom", kind: "anthropic.message_start" },
 			{ type: "text", text: "Here’s your bill splitter." },
 		];
-		const chat = (
-			status: "streaming" | "ready" | "error",
-			parts = reply,
-			prompt = INTERACTIVE_PROMPTS[0],
-			selectedModel = "claude-4-5-sonnet-reasoning",
-		) => (
-			<TooltipProvider>
-				<Conversation
-					{...actions}
-					messages={[
-						{ id: "request", role: "user", parts: [{ type: "text", text: prompt }] },
-						{ id: "reply", role: "assistant", model: "claude-4-5-sonnet-reasoning", parts },
-					]}
-					onReload={selectedModel === "gpt-6-luna" ? onReload : originalReload}
-					selectedModel={selectedModel}
-					status={status}
-				/>
-			</TooltipProvider>
-		);
 		const missing = /didn’t create the interactive view/i;
-		const { rerender } = render(chat("streaming"));
+		const { rerender } = render(chat(reply, originalReload, { status: "streaming" }));
 		expect(screen.queryByText(missing)).toBeNull();
-		rerender(chat("error"));
+		rerender(chat(reply, originalReload, { status: "error" }));
 		expect(screen.getByText(missing)).toBeTruthy();
-		rerender(chat("ready"));
+		rerender(chat(reply, originalReload));
 		expect(screen.getByText(missing).getAttribute("role")).toBe("status");
-		rerender(chat("ready", reply, INTERACTIVE_PROMPTS[0], "gpt-6-luna"));
+		rerender(chat(reply, onReload, { selectedModel: "gpt-6-luna" }));
 		fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
 		expect(onReload).toHaveBeenCalledWith("reply");
 		expect(originalReload).not.toHaveBeenCalled();
-		rerender(chat("ready", reply, "Explain how to split a bill"));
+		rerender(chat(reply, onReload, { prompt: "Explain how to split a bill" }));
 		expect(screen.queryByText(missing)).toBeNull();
-		rerender(chat("ready", [summaryTextSchema.parse(answer)]));
+		rerender(chat([summaryTextSchema.parse(answer)], onReload));
 		expect(screen.queryByText(missing)).toBeNull();
-		rerender(chat("ready", [completed]));
+		expect(screen.queryByText("Regenerate")).toBeNull();
+		rerender(chat([completed], onReload));
 		await screen.findByRole("heading", { name: answer.title });
 		expect(screen.queryByText(missing)).toBeNull();
+		expect(screen.queryByText("Regenerate")).toBeNull();
+	});
+
+	it("offers a single retry when the view fails or a different tool answers", async () => {
+		const onReload = vi.fn<(id: string) => void>();
+		const failed: ToolUIPart = {
+			type: "tool-render_ui",
+			toolCallId: "failed",
+			state: "output-error",
+			errorText: "Invalid tool input",
+			input: answer,
+		};
+		const { rerender } = render(chat([failed], onReload));
+		await screen.findByText(answer.summary);
+		expect(screen.getByRole("status").textContent).toContain("couldn’t load");
+		fireEvent.click(screen.getByText("Regenerate"));
+		expect(onReload).toHaveBeenCalledWith("reply");
+		rerender(chat([{ ...completed, input: { ...answer, view: [] } }], onReload));
+		expect(screen.getByRole("status").textContent).toContain("couldn’t load");
+		expect(screen.getByText("Regenerate")).toBeTruthy();
+		rerender(chat([{ ...completed, preliminary: true }], onReload));
+		expect(screen.getByText("Regenerate")).toBeTruthy();
+		expect(workers).toHaveLength(0);
+		const other: ToolUIPart = { ...completed, type: "tool-other" };
+		rerender(chat([other], onReload));
+		expect(screen.getByRole("status").textContent).toContain("didn’t create");
+		expect(screen.getByText("Regenerate")).toBeTruthy();
+		rerender(chat([failed, completed], onReload));
+		expect(screen.queryByText("Regenerate")).toBeNull();
+	});
+
+	it("displays a valid dynamic render_ui call without a retry notice", async () => {
+		render(chat([{
+			type: "dynamic-tool",
+			toolName: "render_ui",
+			toolCallId: "dynamic",
+			state: "output-available",
+			input: answer,
+			output: "Displayed",
+		}], noop));
+		await screen.findByRole("heading", { name: answer.title });
+		workers[0].reply(frame(4));
+		expect(screen.getByRole("slider")).toHaveProperty("value", "4");
+		expect(screen.queryByText("Regenerate")).toBeNull();
 	});
 
 	it("restores the last edit when a pending worker scrolls out and back into view", () => {

@@ -5,9 +5,8 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+	answerProgram,
 	answerSummarySchema,
-	interactiveAnswerSchema,
-	streamingAnswer,
 	type AnswerProgram,
 } from "@/lib/interactive-answer/schema";
 import { useAnswerRuntime } from "@/lib/interactive-answer/use-answer-runtime";
@@ -52,14 +51,7 @@ export function InteractiveAnswer({
 	const [revision, setRevision] = useState(0);
 	const heading = useId();
 	const building = streaming && part.state === "input-streaming";
-	const ready =
-		(part.state === "output-available" && part.output === "Displayed") ||
-		(streaming && part.state === "input-available");
-	const program = building
-		? streamingAnswer(part.input)
-		: ready
-			? interactiveAnswerSchema.safeParse(part.input).data
-			: undefined;
+	const program = answerProgram(part, streaming);
 	const summary = program ?? answerSummarySchema.safeParse(part.input).data;
 
 	if (!summary) return building ? <LoadingView /> : <UnavailableView />;
