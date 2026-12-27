@@ -2,6 +2,7 @@ import { anthropicModelCapabilities } from "@ai-sdk/anthropic";
 import { isStepCount, tool } from "ai";
 import type { LanguageModel, ToolSet, UIMessage } from "ai";
 
+import type { ReasoningEffort } from "../config/schemas";
 import { isInteractiveStarter } from "../config/suggestions";
 import {
   interactiveAnswerSchema,
@@ -10,18 +11,25 @@ import {
 
 const interactiveInstructions = `When asked to make or update an interactive answer, such as a calculator with sliders, an adjustable chart or a quiz, call render_ui directly. It displays the answer in this chat without an integration. Never say a view is present unless you have called render_ui. For source code or text-only requests, answer in text.`;
 
-const canRequireTool = (model: LanguageModel) => {
+const snapshotDate = /-\d{8}$/u;
+
+const canRequireTool = (model: LanguageModel, reasoning?: ReasoningEffort) => {
   if (typeof model === "string") {
     return false;
   }
   if (model.provider === "anthropic.messages") {
-    // Manual thinking and some adaptive models downgrade forced calls to auto.
-    // The SDK still throws if the original choice was required and no call arrives.
-    const capabilities = anthropicModelCapabilities(model.modelId)?.endpoints
-      .messages.capabilities;
+    // The public catalog lists Claude 4.5 families without their snapshot dates.
+    const entry =
+      anthropicModelCapabilities(model.modelId) ??
+      anthropicModelCapabilities(model.modelId.replace(snapshotDate, ""));
+    const capabilities = entry?.endpoints.messages.capabilities;
+    // Manual thinking downgrades a named call to auto, but the SDK still
+    // enforces the original choice when the model responds with only text.
     return (
       capabilities?.tools.forcedChoice === true &&
-      capabilities.reasoning.adaptive
+      (capabilities.reasoning.adaptive ||
+        reasoning === undefined ||
+        reasoning === "none")
     );
   }
   // Routed models can reject named tool choice, e.g. DeepSeek with thinking on.
@@ -36,7 +44,8 @@ export const chatToolOptions = (
   model: LanguageModel,
   instructions: string,
   tools: ToolSet,
-  message: UIMessage | undefined
+  message: UIMessage | undefined,
+  reasoning?: ReasoningEffort
 ) => {
   const canRender = tools.render_ui !== undefined;
   const interactiveOnly = canRender && isInteractiveStarter(message);
@@ -45,11 +54,12 @@ export const chatToolOptions = (
     : interactiveInstructions;
   return {
     model,
+    reasoning,
     instructions: canRender ? `${instructions}\n\n${guidance}` : instructions,
     tools,
     activeTools: interactiveOnly ? ["render_ui"] : undefined,
     toolChoice:
-      interactiveOnly && canRequireTool(model)
+      interactiveOnly && canRequireTool(model, reasoning)
         ? ({ type: "tool", toolName: "render_ui" } as const)
         : undefined,
     // The view is the complete answer. Another step could create a second copy.

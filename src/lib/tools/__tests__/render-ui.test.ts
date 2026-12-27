@@ -150,41 +150,56 @@ describe("Interactive answers", () => {
   );
 
   it.each([
-    ["claude-sonnet-4-5-20250929", "enabled"],
-    ["claude-sonnet-5-5", "adaptive"],
-  ])(
-    "lets %s return a recoverable reply when thinking prevents forced tool use",
-    async (id, thinking) => {
+    ["claude-sonnet-4-5-20250929", undefined, undefined, "tool"],
+    ["claude-haiku-4-5-20251001", "none", "disabled", "tool"],
+    ["claude-opus-4-5-20251101", "none", "disabled", "tool"],
+    ["claude-sonnet-4-5-20250929", "high", "enabled", "auto"],
+    ["claude-sonnet-5-5", "high", "adaptive", "auto"],
+    ["claude-haiku-5-5", "high", "adaptive", "tool"],
+  ] as const)(
+    "sends the supported tool choice for %s at reasoning effort %s",
+    async (id, reasoning, thinking, choice) => {
       const text = "Here’s your bill splitter.";
+      const call = {
+        type: "tool_use",
+        id: "call_bill",
+        name: "render_ui",
+        input: calculator,
+      };
       const capture = vi.fn<typeof fetch>().mockResolvedValue(
         Response.json({
           id: "msg_1",
           type: "message",
           role: "assistant",
           model: id,
-          content: [{ type: "text", text }],
-          stop_reason: "end_turn",
+          content: choice === "tool" ? [call] : [{ type: "text", text }],
+          stop_reason: choice === "tool" ? "tool_use" : "end_turn",
           usage: { input_tokens: 12, output_tokens: 6 },
         })
       );
       const anthropic = createAnthropic({ apiKey: "test", fetch: capture });
       const result = await generateText({
         prompt: billPrompt,
-        reasoning: "high",
         ...chatToolOptions(
           anthropic(id),
           "System",
           { render_ui: createRenderUITool(id) },
-          question(billPrompt)
+          question(billPrompt),
+          reasoning
         ),
       });
-      expect(result.text).toBe(text);
+      expect(result.toolResults[0]?.output ?? result.text).toBe(
+        choice === "tool" ? "Displayed" : text
+      );
       expect(capture).toHaveBeenCalledOnce();
       await expect(
         new Request(...capture.mock.calls[0]).json()
       ).resolves.toMatchObject({
-        thinking: { type: thinking },
-        tool_choice: { type: "auto" },
+        ...(thinking === undefined ? {} : { thinking: { type: thinking } }),
+        tool_choice:
+          choice === "tool"
+            ? { type: choice, name: "render_ui" }
+            : { type: choice },
         tools: [{ name: "render_ui" }],
       });
     }
@@ -223,9 +238,9 @@ describe("Interactive answers", () => {
           model,
           "System",
           { render_ui: tool, search: tool },
-          question(billPrompt)
+          question(billPrompt),
+          "high"
         ),
-        reasoning: "high",
         providerOptions: {
           openrouter: getOpenRouterReasoningOptions(id, "high"),
         },
