@@ -22,6 +22,7 @@ import type { Infer } from "convex/values";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id, TableNames } from "@/convex/_generated/dataModel";
 import type { Message } from "@/convex/schema/message";
+import { isMessagePartList } from "@/lib/ai-sdk-utils";
 import { MODEL_DEFAULT } from "@/lib/config/constants";
 import { MODELS_MAP } from "@/lib/config/models";
 import {
@@ -200,11 +201,12 @@ interface ChatRequest {
   timezone?: string;
 }
 
-// The client (useChat) sends UI messages; their parts are validated when converted for the model
+// Check part discriminators before history processing reads them. The SDK
+// handles the rest of the conversion to model messages.
 const isUIMessage = (value: unknown): value is UIMessage =>
   isRecord(value) &&
-  typeof value.role === "string" &&
-  Array.isArray(value.parts);
+  (value.role === "user" || value.role === "assistant") &&
+  isMessagePartList(value.parts);
 
 // Convex validates ids where they are used; the route only needs them to be strings
 const isId = <Table extends TableNames>(value: unknown): value is Id<Table> =>
@@ -289,14 +291,6 @@ const parseChatRequest = (body: unknown): Checked<ChatRequest> => {
     return rejectRequest("'messages' must be a non-empty array.");
   }
   const messageList: unknown[] = messages;
-
-  if (
-    messageList.some(
-      (message) => isRecord(message) && message.role === "system"
-    )
-  ) {
-    return invalidInput();
-  }
 
   if (typeof chatId !== "string" || chatId.trim() === "") {
     return rejectRequest("'chatId' must be a non-empty string.");

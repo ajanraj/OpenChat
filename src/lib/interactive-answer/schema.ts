@@ -75,22 +75,19 @@ export const streamingAnswer = (input: unknown) => {
     : undefined;
 };
 
-// A share must never include program source, raw model input or provider metadata.
+// Keep literal text literal, including Markdown image and link syntax.
+export const summaryTextSchema = answerSummarySchema.transform(
+  ({ title, summary }) =>
+    ({ type: "text", format: "plain", text: `${title}\n${summary}` }) as const
+);
+
+// Public shares only include completed results, never rejected input or metadata.
 const displayedAnswerSchema = z.object({
   type: z.literal("tool-render_ui"),
   state: z.literal("output-available"),
-  input: answerSummarySchema,
+  input: summaryTextSchema,
   output: z.literal("Displayed"),
 });
 
-export const plainAnswerPart = (part: unknown) => {
-  const answer = displayedAnswerSchema.safeParse(part);
-  // Keep literal text literal, including Markdown image and link syntax.
-  return answer.success
-    ? ({
-        type: "text",
-        format: "plain",
-        text: `${answer.data.input.title}\n${answer.data.input.summary}`,
-      } as const)
-    : undefined;
-};
+export const plainAnswerPart = (part: unknown) =>
+  displayedAnswerSchema.safeParse(part).data?.input;

@@ -1,17 +1,22 @@
-import type { UIMessage } from "ai";
+import type { ToolUIPart, UIMessage } from "ai";
 
-import { plainAnswerPart } from "./schema";
+import { plainAnswerPart, summaryTextSchema } from "./schema";
 
 export const isPlainAnswer = (part: object) =>
   "format" in part && part.format === "plain";
 
-/** The same text is copied, indexed in history and shown in shared chats. */
+// The private chat still displays a valid summary if rendering failed.
+const visibleAnswer = (part: ToolUIPart) =>
+  part.state === "output-error"
+    ? summaryTextSchema.safeParse(part.input).data
+    : plainAnswerPart(part);
+
+/** Copies and history use the same text as the conversation. */
 export const messageText = (parts: UIMessage["parts"]): string => {
   let text = "";
   let afterAnswer = false;
   for (const part of parts) {
-    const visible =
-      part.type === "tool-render_ui" ? plainAnswerPart(part) : part;
+    const visible = part.type === "tool-render_ui" ? visibleAnswer(part) : part;
     if (visible?.type !== "text" || visible.text === "") {
       continue;
     }
@@ -45,7 +50,7 @@ export const answerHistory = (messages: UIMessage[], supportsTools: boolean) =>
       ) {
         parts.push(part);
       } else {
-        const plain = plainAnswerPart(part);
+        const plain = visibleAnswer(part);
         if (plain) {
           parts.push(plain);
         }

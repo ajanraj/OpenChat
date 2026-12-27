@@ -106,9 +106,51 @@ describe("Interactive answers", () => {
     );
     const messages = [{ id: "reply", role: "assistant" as const, parts }];
     const history = await convertToModelMessages(answerHistory(messages, true));
-    expect(history.map((message) => message.role)).toStrictEqual([
-      "assistant",
-      "tool",
+    expect(history).toMatchObject([
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "call",
+            toolName: "render_ui",
+            input: calculator,
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call",
+            toolName: "render_ui",
+            output: { type: "text", value: "Displayed" },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps a failed view's visible summary in copies and text-only history", async () => {
+    const failed = {
+      type: "tool-render_ui" as const,
+      toolCallId: "bill",
+      state: "output-error" as const,
+      input: { ...calculator, view: [] },
+      errorText: "private error",
+    };
+    const summary = `${calculator.title}\n${calculator.summary}`;
+    expect(messageText([failed])).toBe(summary);
+    expect(messageText([{ ...failed, input: { title: "Incomplete" } }])).toBe(
+      ""
+    );
+    const history = answerHistory(
+      [{ id: "reply", role: "assistant", parts: [failed] }],
+      false
+    );
+    await expect(convertToModelMessages(history)).resolves.toMatchObject([
+      { role: "assistant", content: [{ type: "text", text: summary }] },
     ]);
   });
 
