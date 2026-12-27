@@ -12,7 +12,7 @@ import {
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { useMemo, useReducer } from "react";
+import { useReducer } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -29,7 +29,7 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { APP_BASE_URL } from "@/lib/config/constants";
+import { chatShareUrl } from "@/lib/routes";
 import { useChatSession } from "@/providers/chat-session-provider";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -40,12 +40,7 @@ export function DialogShare() {
 
 function useDialogShareView() {
 	const { chatId } = useChatSession();
-	const location = useLocation();
-	const pathname = location.pathname;
-	const canShare = useMemo(
-		() => Boolean(chatId) && pathname?.startsWith("/c/"),
-		[chatId, pathname],
-	);
+	const { pathname } = useLocation();
 
 	// Load current chat status to know if it's already shared
 	const { data: currentChat } = useTanStackQuery({
@@ -101,11 +96,11 @@ function useDialogShareView() {
 	);
 	const { open, isLoading, copied, step, includeImages, isToggling } = shareState;
 
-	if (!canShare) {
+	if (!chatId || !pathname.startsWith("/c/")) {
 		return null;
 	}
 
-	const publicLink = `${APP_BASE_URL}/share/${chatId}`;
+	const publicLink = chatShareUrl(chatId);
 	const shareTitle = currentChat?.title || "Chat";
 
 	const onOpenDialog = () => {
@@ -117,9 +112,6 @@ function useDialogShareView() {
 	};
 
 	const onCreateLink = async () => {
-		if (!chatId) {
-			return;
-		}
 		dispatch({ type: "SET_LOADING", value: true });
 		await publishChat({
 			chatId: chatId as Id<"chats">,
@@ -135,9 +127,6 @@ function useDialogShareView() {
 
 	const handleToggleIncludeImages = async (value: boolean) => {
 		dispatch({ type: "SET_INCLUDE_IMAGES", value });
-		if (!chatId) {
-			return;
-		}
 		if (step === "link") {
 			dispatch({ type: "SET_TOGGLING", value: true });
 			await publishChat({
@@ -150,9 +139,6 @@ function useDialogShareView() {
 	};
 
 	const onUnshare = async () => {
-		if (!chatId) {
-			return;
-		}
 		dispatch({ type: "SET_LOADING", value: true });
 		await unpublishChat({ chatId: chatId as Id<"chats"> })
 			.then(() => {

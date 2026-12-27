@@ -1,6 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { API_ROUTE_CHAT, API_ROUTE_CREATE_CHAT } from "../routes";
+import { API_ROUTE_CHAT, API_ROUTE_CREATE_CHAT, chatShareUrl } from "../routes";
+
+describe("conversation links", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    "https://www.oschat.ai",
+    "https://chat.example.org:8443",
+    "http://localhost:5173",
+  ])("shares from %s without copying the private page URL", (origin) => {
+    vi.stubGlobal("window", {
+      location: new URL("/c/chat123?model=example#message", origin),
+    });
+    expect(chatShareUrl("chat123")).toBe(`${origin}/share/chat123`);
+  });
+});
 
 describe("API Routes", () => {
   describe("API_ROUTE_CHAT constant", () => {

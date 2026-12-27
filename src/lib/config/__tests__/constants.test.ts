@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  APP_BASE_URL,
   APP_DESCRIPTION,
   APP_DOMAIN,
   APP_NAME,
@@ -56,9 +55,29 @@ describe("App Constants", () => {
       expect(APP_DESCRIPTION.length).toBeGreaterThan(0);
     });
 
-    it("APP_BASE_URL is defined", () => {
-      expect(APP_BASE_URL).toBeDefined();
-      expect(APP_BASE_URL).toBeTypeOf("string");
+    describe("canonical app URL", () => {
+      beforeEach(() => {
+        vi.resetModules();
+      });
+
+      afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      });
+
+      it("keeps the configured origin without doubling the share path slash", async () => {
+        vi.stubEnv("VITE_APP_URL", "https://chat.example.org/");
+        const { APP_BASE_URL } = await import("../constants");
+        expect(APP_BASE_URL).toBe("https://chat.example.org");
+      });
+
+      it("does not advertise localhost in production without an app URL", async () => {
+        vi.stubGlobal("window", undefined);
+        vi.stubEnv("NODE_ENV", "production");
+        vi.stubEnv("VITE_APP_URL", undefined);
+        const { APP_BASE_URL } = await import("../constants");
+        expect(APP_BASE_URL).toBe(APP_DOMAIN);
+      });
     });
 
     it("GITHUB_REPO_URL is a valid GitHub URL", () => {

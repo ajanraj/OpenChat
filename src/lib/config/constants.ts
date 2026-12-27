@@ -6,7 +6,18 @@ export const META_TITLE = `${APP_NAME} - Open Source T3 Chat & ChatGPT Alternati
 export const APP_DOMAIN = "https://oschat.ai";
 export const APP_DESCRIPTION =
   "OS Chat is a free, open-source AI personal assistant with 40+ language models from OpenAI, Anthropic, Google, Meta, and more. Features background agents, service connectors (Gmail, Calendar, Notion, GitHub, Slack), multi-modal support, image generation, reasoning models, and web search in one powerful interface.";
-export const APP_BASE_URL = process.env.VITE_APP_URL ?? "http://localhost:3000";
+
+// Keep canonical metadata on the configured domain during server rendering and hydration.
+const configuredUrl: unknown =
+  typeof window === "undefined"
+    ? process.env.VITE_APP_URL
+    : import.meta.env.VITE_APP_URL;
+const defaultUrl =
+  process.env.NODE_ENV === "production" ? APP_DOMAIN : "http://localhost:3000";
+export const APP_BASE_URL =
+  typeof configuredUrl === "string" && configuredUrl.trim() !== ""
+    ? configuredUrl.trim().replace(/\/+$/u, "")
+    : defaultUrl;
 
 export const MODEL_DEFAULT = "gpt-5.4-nano";
 

@@ -33,7 +33,8 @@ import {
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { CHAT_LIST_PAGE_SIZE, useLoadMoreRef } from "@/hooks/use-chat-list";
-import { APP_BASE_URL, MESSAGE_MAX_LENGTH } from "@/lib/config/constants";
+import { MESSAGE_MAX_LENGTH } from "@/lib/config/constants";
+import { chatShareUrl } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 // Schema to validate imported history files (supports both old and new formats)
@@ -110,7 +111,7 @@ const formatDateLines = (timestamp?: number | null) => {
 // Copies a chat's public share link to the clipboard
 const copyShareLink = async (chatId: Id<"chats">) => {
   try {
-    await navigator.clipboard.writeText(`${APP_BASE_URL}/share/${chatId}`);
+    await navigator.clipboard.writeText(chatShareUrl(chatId));
     toast({
       title: "Link copied",
       status: "success",
