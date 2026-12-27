@@ -44,11 +44,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useModelPreferences } from "@/hooks/use-model-preferences";
 import { useModelSettings } from "@/hooks/use-model-settings";
-import {
-  APP_BASE_URL,
-  MODEL_DEFAULT,
-  RECOMMENDED_MODELS,
-} from "@/lib/config/constants";
+import { MODEL_DEFAULT, RECOMMENDED_MODELS } from "@/lib/config/constants";
 import { MODELS_OPTIONS } from "@/lib/config/models";
 import { PROVIDERS_OPTIONS } from "@/lib/config/providers";
 import { cn } from "@/lib/utils";
@@ -248,8 +244,7 @@ const useModelsSettingsPageView = () => {
   };
 
   const handleCopy = async (id: string) => {
-    const base = import.meta.env.DEV ? "http://localhost:3000" : APP_BASE_URL;
-    const u = new URL(base);
+    const u = new URL(window.location.origin);
     u.searchParams.set("model", id);
     u.searchParams.set("q", "%s");
     const searchUrl = u.toString().replace("%25s", "%s");
