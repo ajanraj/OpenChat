@@ -7,8 +7,19 @@ import {
   extractReasoningFromParts,
   extractReasoningFromResponse,
   isConvexStorageId,
+  isMessagePartList,
 } from "../ai-sdk-utils";
 import type { Attachment } from "../ai-sdk-utils";
+
+describe(isMessagePartList, () => {
+  it("requires a string type on every part before reading chat history", () => {
+    const text = { type: "text", text: "Hello" };
+    expect(isMessagePartList([text, { type: "tool-render_ui" }])).toBeTruthy();
+    for (const invalid of [null, false, 2, "text", {}, { type: 1 }]) {
+      expect(isMessagePartList([text, invalid])).toBeFalsy();
+    }
+  });
+});
 
 describe(isConvexStorageId, () => {
   it("returns true for valid 32-character lowercase alphanumeric string", () => {

@@ -179,7 +179,9 @@ const isMessagePart = (part: unknown): boolean =>
   typeof part.type === "string";
 
 /** True for an array of `{ type: string }` parts, the shape stored in `messages.parts`. */
-const isMessagePartList = (value: unknown): value is UIMessage["parts"] =>
+export const isMessagePartList = (
+  value: unknown
+): value is UIMessage["parts"] =>
   Array.isArray(value) && value.every(isMessagePart);
 
 /**
