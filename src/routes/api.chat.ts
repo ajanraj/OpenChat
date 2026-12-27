@@ -527,7 +527,7 @@ const chargeCredit = async (
  * Refuses a turn the user can't take and charges the platform credit for the rest. Returns the
  * error response, or null to generate.
  */
-const admitTurn = async ({
+export const admitTurn = async ({
   turn,
   credits,
   useUserKey,
@@ -550,7 +550,10 @@ const admitTurn = async ({
   // --- Premium Model Access Check ---
   // Only applies if user is NOT using their own API key
   if (selectedModel.premium && !useUserKey && !isUserPremiumForPremiumModels) {
-    return await rejectTurn(turn, new Error("PREMIUM_MODEL_ACCESS_DENIED"));
+    return await rejectTurn(
+      turn,
+      new ConvexError(ERROR_CODES.PREMIUM_MODEL_ACCESS_DENIED)
+    );
   }
 
   // --- Credits (only if not using user key and model doesn't skip rate limits) ---
