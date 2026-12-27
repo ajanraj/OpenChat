@@ -8,11 +8,12 @@ import {
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 
+import { parseChatMessages } from "@/lib/ai-sdk-utils";
 import {
   interactiveAnswerSchema,
   streamingAnswer,
 } from "@/lib/interactive-answer/schema";
-import { answerHistory, messageText } from "@/lib/interactive-answer/text";
+import { messageText } from "@/lib/interactive-answer/text";
 import { compactMessagePartsForStorage } from "@/lib/message-parts-storage";
 
 import { renderUITool } from "../render-ui";
@@ -27,8 +28,16 @@ const calculator = {
   ],
 };
 
+const replay = async (messages: unknown[]) => {
+  const parsed = await parseChatMessages(messages);
+  if (!parsed) {
+    throw new Error("Valid private history was rejected");
+  }
+  return await convertToModelMessages(parsed);
+};
+
 describe("Interactive answers", () => {
-  it("streams once, survives storage and supplies text and tool history for later turns", async () => {
+  it("stores the complete program but only sends its visible summary on later turns", async () => {
     const input = JSON.stringify(calculator);
     const split = input.indexOf("<value") + 4;
     const model = new MockLanguageModelV4({
@@ -89,6 +98,9 @@ describe("Interactive answers", () => {
     ).toBeTruthy();
     const parts = snapshots.at(-1)?.parts ?? [];
     const stored = compactMessagePartsForStorage(parts, messageText(parts));
+    const history = await replay([
+      { id: "reply", role: "assistant", parts: stored },
+    ]);
     expect(stored.at(-1)).toMatchObject({
       type: "tool-render_ui",
       state: "output-available",
@@ -104,35 +116,16 @@ describe("Interactive answers", () => {
     ).toBe(
       "Before\n\nSplit the bill\nAt £80 plus a 15% tip, four people pay £23 each.\n\nAfter"
     );
-    const messages = [{ id: "reply", role: "assistant" as const, parts }];
-    const history = await convertToModelMessages(answerHistory(messages, true));
     expect(history).toMatchObject([
       {
         role: "assistant",
-        content: [
-          {
-            type: "tool-call",
-            toolCallId: "call",
-            toolName: "render_ui",
-            input: calculator,
-          },
-        ],
-      },
-      {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: "call",
-            toolName: "render_ui",
-            output: { type: "text", value: "Displayed" },
-          },
-        ],
+        content: [{ type: "text", text: messageText(parts) }],
       },
     ]);
+    expect(JSON.stringify(history)).not.toContain(calculator.setup);
   });
 
-  it("keeps a failed view's visible summary in copies and text-only history", async () => {
+  it("keeps a failed view's visible summary in copies and follow-ups", async () => {
     const failed = {
       type: "tool-render_ui" as const,
       toolCallId: "bill",
@@ -145,63 +138,105 @@ describe("Interactive answers", () => {
     expect(messageText([{ ...failed, input: { title: "Incomplete" } }])).toBe(
       ""
     );
-    const history = answerHistory(
-      [{ id: "reply", role: "assistant", parts: [failed] }],
-      false
-    );
-    await expect(convertToModelMessages(history)).resolves.toMatchObject([
+    const history = await replay([
+      { id: "reply", role: "assistant", parts: [failed] },
+    ]);
+    expect(history).toMatchObject([
       { role: "assistant", content: [{ type: "text", text: summary }] },
     ]);
+    expect(JSON.stringify(history)).not.toContain("private error");
   });
 
-  it("replaces programs with the displayed result for a model without tool support", async () => {
-    const messages = [
+  it("keeps a sibling search result without replaying the original batch arguments", async () => {
+    const input = { query: "tip" };
+    const metadata = {
+      openai: {
+        parallelToolCall: {
+          input: JSON.stringify({
+            tool_uses: [
+              { recipient_name: "functions.search", parameters: input },
+              { recipient_name: "functions.render_ui", parameters: calculator },
+            ],
+          }),
+        },
+      },
+      google: { thoughtSignature: "preserve" },
+    };
+    const search = {
+      type: "tool-search",
+      toolCallId: "batch_0",
+      state: "output-available",
+      input,
+      output: "15%",
+      callProviderMetadata: metadata,
+      resultProviderMetadata: metadata,
+    };
+    const answer = {
+      type: "dynamic-tool",
+      toolName: "render_ui",
+      toolCallId: "batch_1",
+      state: "output-available",
+      input: calculator,
+      output: "Displayed",
+    };
+    const history = await replay([
+      { id: "reply", role: "assistant", parts: [search, answer] },
+    ]);
+    expect(history).toMatchObject([
       {
-        id: "reply",
-        role: "assistant" as const,
-        parts: [
+        role: "assistant",
+        content: [
           {
-            type: "tool-render_ui" as const,
-            toolCallId: "tool",
-            state: "output-available" as const,
-            input: calculator,
-            output: "Displayed",
+            type: "tool-call",
+            toolName: "search",
+            input,
+            providerOptions: { google: metadata.google },
+          },
+          { type: "text", text: `${calculator.title}\n${calculator.summary}` },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolName: "search",
+            output: { type: "text", value: "15%" },
           },
         ],
       },
-    ];
-    const plain = answerHistory(messages, false);
-    expect(messageText(plain[0].parts)).toBe(messageText(messages[0].parts));
-    const textHistory = await convertToModelMessages(plain);
-    expect(JSON.stringify(textHistory)).toContain(calculator.summary);
-    expect(JSON.stringify(textHistory)).not.toContain(calculator.setup);
+    ]);
+    expect(JSON.stringify(history)).not.toContain("render_ui");
+    // A stopped stream can save the first call without its later siblings.
+    const partial = await parseChatMessages([
+      { id: "reply", role: "assistant", parts: [search] },
+    ]);
+    expect(partial?.[0]?.parts).toHaveLength(1);
+    expect(JSON.stringify(partial)).not.toContain("render_ui");
   });
 
   it("can continue a chat after the user stops a tool call", async () => {
-    const history = answerHistory(
-      [
-        {
-          id: "stopped",
-          role: "assistant",
-          parts: [
-            { type: "text", text: "Here is my estimate." },
-            {
-              type: "tool-render_ui",
-              toolCallId: "call",
-              state: "input-available",
-              input: calculator,
-            },
-          ],
-        },
-        {
-          id: "next",
-          role: "user",
-          parts: [{ type: "text", text: "Continue" }],
-        },
-      ],
-      true
-    );
-    await expect(convertToModelMessages(history)).resolves.toMatchObject([
+    const history = await replay([
+      {
+        id: "stopped",
+        role: "assistant",
+        parts: [
+          { type: "text", text: "Here is my estimate." },
+          {
+            type: "tool-render_ui",
+            toolCallId: "call",
+            state: "input-available",
+            input: calculator,
+          },
+        ],
+      },
+      {
+        id: "next",
+        role: "user",
+        parts: [{ type: "text", text: "Continue" }],
+      },
+    ]);
+    expect(history).toMatchObject([
       {
         role: "assistant",
         content: [{ type: "text", text: "Here is my estimate." }],
