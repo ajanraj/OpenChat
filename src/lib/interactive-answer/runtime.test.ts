@@ -95,6 +95,69 @@ describe(createAnswerRuntime, () => {
     ).toMatchObject({ children: ["2"] });
   });
 
+  it("renders SVG coordinates and stroke widths written as JSX strings", () => {
+    const { tree } = runtime.update({
+      setup: "",
+      view: [
+        '<svg label="Orbit"><circle cx="180" cy="100" r="40" strokeWidth="1.5"/><line x1="-1" x2="2e2" y1=".5" y2="0"/></svg>',
+      ],
+    });
+    expect(tree.children[0]).toMatchObject({
+      children: [
+        { tag: "circle", cx: 180, cy: 100, r: 40, strokeWidth: 1.5 },
+        { tag: "line", x1: -1, x2: 200, y1: 0.5, y2: 0 },
+      ],
+    });
+  });
+
+  it.each(["slider", "number"])(
+    "normalizes decimal %s attributes before validating the range",
+    (tag) => {
+      const frame = runtime.update({
+        setup,
+        view: [
+          `<${tag} label="Size" min="0" max="10" step="0.5" value={String(n)} onChange={setN}/>`,
+        ],
+      });
+      expect(frame.tree.children[0]).toMatchObject({
+        min: 0,
+        max: 10,
+        step: 0.5,
+        value: 7,
+      });
+      const next = runtime.dispatch({
+        handler: handlerAt(frame, 0),
+        value: 8.5,
+      });
+      expect(next.tree.children[0]).toMatchObject({ value: 8.5 });
+    }
+  );
+
+  it("formats numeric chart labels and normalizes decimal values", () => {
+    const { tree } = runtime.update({
+      setup: "",
+      view: [
+        '<chart type="line" data={[{label:0,value:100},{label:1,value:" 125.5 "}]}/>',
+      ],
+    });
+    expect(tree.children[0]).toMatchObject({
+      data: [
+        { label: "0", value: 100 },
+        { label: "1", value: 125.5 },
+      ],
+    });
+  });
+
+  it("accepts the largest supported chart", () => {
+    const { tree } = runtime.update({
+      setup: "",
+      view: [
+        '<chart type="line" data={Array.from({length:64}, (_,i)=>({label:String(i),value:i}))}/>',
+      ],
+    });
+    expect(tree.children[0]).toMatchObject({ tag: "chart" });
+  });
+
   it("runs without browser or host capabilities and returns only declared attributes", () => {
     const { tree } = runtime.update({
       setup: "",
@@ -113,6 +176,17 @@ describe(createAnswerRuntime, () => {
   });
 
   it.each([
+    '<chart type="line" data={Array.from({length:65}, (_,i)=>({label:String(i),value:i}))}/>',
+    '<chart type="line" data={[{label:"Only", value:0}]}/>',
+    '<chart type="bar" data={[{label:null,value:1},{label:2,value:3}]}/>',
+    '<slider label="Size" min=" " max="10" value="4" step="1" onChange={()=>1}/>',
+    '<number label="Size" min="0" max="10" value="4" step="0" onChange={()=>1}/>',
+    '<svg label="Size"><circle cx="0" cy="0" r="-1"/></svg>',
+    '<svg label="Size"><circle cx="2px" cy="0" r="1"/></svg>',
+    '<svg label="Size"><circle cx="" cy="0" r="1"/></svg>',
+    '<svg label="Size"><circle cx="0x10" cy="0" r="1"/></svg>',
+    '<svg label="Size"><circle cx={false} cy="0" r="1"/></svg>',
+    '<svg label="Size"><circle cx="1e999" cy="0" r="1"/></svg>',
     "<slider label='Size' min={10} max={1} step={1} value={2} onChange={()=>1}/>",
     "<chart type='line' data={[{label:'A',value:5},{label:'B',value:NaN}]}/>",
     "<button onClick={() => 1}></button>",
