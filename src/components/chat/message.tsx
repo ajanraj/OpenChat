@@ -9,6 +9,7 @@ import { MessageUser } from "./message-user";
 
 export type MessageProps = {
 	variant: MessageType["role"];
+	expectsView?: boolean;
 	model?: string;
 	id: string;
 	isLast?: boolean;
@@ -25,7 +26,7 @@ export type MessageProps = {
 			removedFileUrls?: string[];
 		},
 	) => void;
-	onReload: () => void;
+	onReload: (id: string) => void;
 	onBranch: () => void;
 	hasScrollAnchor?: boolean;
 	parts?: MessageType["parts"];
@@ -38,6 +39,7 @@ export type MessageProps = {
 
 function MessageComponent({
 	variant,
+	expectsView,
 	model,
 	id,
 	isLast,
@@ -90,6 +92,7 @@ function MessageComponent({
 			<MessageAssistant
 				copied={copied}
 				copyToClipboard={copyToClipboard}
+				expectsView={expectsView}
 				hasScrollAnchor={hasScrollAnchor}
 				id={id}
 				isLast={isLast}
@@ -107,10 +110,11 @@ function MessageComponent({
 	return null;
 }
 
-// Custom comparator to ignore handler prop changes
+// Regenerate must use the latest model and reasoning settings.
 const equalMessage = (a: MessageProps, b: MessageProps) =>
 	a.id === b.id &&
 	a.variant === b.variant &&
+	a.expectsView === b.expectsView &&
 	a.isLast === b.isLast &&
 	a.hasScrollAnchor === b.hasScrollAnchor &&
 	a.model === b.model &&
@@ -121,9 +125,10 @@ const equalMessage = (a: MessageProps, b: MessageProps) =>
 	a.isReasoningModel === b.isReasoningModel &&
 	a.reasoningEffort === b.reasoningEffort &&
 	a.parts === b.parts &&
+	a.onReload === b.onReload &&
 	a.onDelete === b.onDelete &&
 	a.onEdit === b.onEdit;
-// Intentionally ignore: onReload, onBranch (their identities change but logic doesn't)
+// onBranch is bound to the message ID in the conversation.
 
 export const Message = React.memo(MessageComponent, equalMessage);
 Message.displayName = "Message";

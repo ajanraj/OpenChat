@@ -530,10 +530,11 @@ if (mediaType === "application/pdf") {
 
 type MessageAssistantProps = {
 	isLast?: boolean;
+	expectsView?: boolean;
 	hasScrollAnchor?: boolean;
 	copied?: boolean;
 	copyToClipboard?: () => void;
-	onReload?: () => void;
+	onReload?: (id: string) => void;
 	onBranch?: () => void;
 	model?: string;
 	parts?: MessageType["parts"];
@@ -1103,35 +1104,13 @@ const agentSegmentHasEnd = (segment: AgentSegment): boolean =>
 		(part) => isAgentBoundaryPart(part) && part.data.type === "end",
 	);
 
-function MessageAssistantInner({
-	hasScrollAnchor,
-	copied,
-	copyToClipboard,
-	onReload,
-	onBranch,
-	model,
-	parts,
-	status,
-	id,
-	metadata,
-	readOnly = false,
-}: MessageAssistantProps) {
-	return useMessageAssistantInnerView({
-		hasScrollAnchor,
-		copied,
-		copyToClipboard,
-		onReload,
-		onBranch,
-		model,
-		parts,
-		status,
-		id,
-		metadata,
-		readOnly,
-	});
+function MessageAssistantInner(props: MessageAssistantProps) {
+	return useMessageAssistantInnerView(props);
 }
 
 function useMessageAssistantInnerView({
+	expectsView,
+	isLast,
 	hasScrollAnchor,
 	copied,
 	copyToClipboard,
@@ -1144,8 +1123,21 @@ function useMessageAssistantInnerView({
 	metadata,
 	readOnly = false,
 }: MessageAssistantProps) {
-	// Prefer `parts` prop, but fall back to `attachments` if `parts` is undefined.
 	const combinedParts = parts || [];
+	// A provider can finish in automatic tool mode with just an introduction.
+	// Rendered views, shared summaries and explicit errors have their own UI.
+	const missingView =
+		expectsView &&
+		!readOnly &&
+		!combinedParts.some(
+			(part) =>
+				isToolInvocationPart(part) ||
+				isPlainAnswer(part) ||
+				isErrorPart(part) ||
+				part.type === "file",
+		);
+	// Regenerating an older answer would also remove the turns after it.
+	const showRetry = missingView && isLast;
 
 	const segments = useMemo(
 		() => segmentPartsByAgentBoundaries(combinedParts),
@@ -1442,10 +1434,18 @@ function useMessageAssistantInnerView({
 					<SourcesList sources={allSources} />
 				) : null}
 
+				{missingView && (
+					<p className="text-muted-foreground text-sm" role="status">
+						The model didn’t create the interactive view.
+						{showRetry && " Try again or switch models."}
+					</p>
+				)}
+
 				<MessageActions
 					className={cn(
 						"flex gap-0 transition-opacity",
-						isTouch
+						showRetry && "flex-wrap",
+						isTouch || showRetry
 							? "opacity-100"
 							: "opacity-100 md:opacity-0 md:group-hover:opacity-100",
 					)}
@@ -1490,12 +1490,16 @@ function useMessageAssistantInnerView({
 						<MessageAction delayDuration={0} side="bottom" tooltip="Regenerate">
 							<button
 								aria-label="Regenerate"
-								className="flex h-8 w-8 items-center justify-center rounded-full bg-transparent transition disabled:cursor-not-allowed disabled:opacity-50"
+								className={cn(
+									"flex items-center justify-center rounded-full bg-transparent transition disabled:cursor-not-allowed disabled:opacity-50",
+									showRetry ? "h-11 gap-1.5 px-2 text-sm sm:h-8" : "size-8",
+								)}
 								disabled={status === "streaming"}
-								onClick={onReload}
+								onClick={() => onReload?.(id)}
 								type="button"
 							>
 								<ArrowClockwise className="size-4" />
+								{showRetry && "Regenerate"}
 							</button>
 						</MessageAction>
 					)}
@@ -1516,14 +1520,16 @@ const areEqual = (prev: MessageAssistantProps, next: MessageAssistantProps) => {
 		prev.id === next.id &&
 		prev.status === next.status &&
 		prev.isLast === next.isLast &&
+		prev.expectsView === next.expectsView &&
 		prev.hasScrollAnchor === next.hasScrollAnchor &&
 		prev.model === next.model &&
 		prev.readOnly === next.readOnly &&
 		prev.copied === next.copied &&
 		prev.metadata === next.metadata &&
+		prev.onReload === next.onReload &&
 		prev.parts === next.parts && // keep ref equality
 		prev.copyToClipboard === next.copyToClipboard
-		// Intentionally ignore: onReload, onBranch
+		// Intentionally ignore onBranch.
 	);
 };
 

@@ -1,23 +1,36 @@
+import { anthropicModelCapabilities } from "@ai-sdk/anthropic";
 import { isStepCount, tool } from "ai";
 import type { LanguageModel, ToolSet, UIMessage } from "ai";
 
-import { INTERACTIVE_PROMPTS } from "../config/suggestions";
+import { isInteractiveStarter } from "../config/suggestions";
 import {
   interactiveAnswerSchema,
   viewLimits,
 } from "../interactive-answer/schema";
-import { messageText } from "../interactive-answer/text";
 
 const interactiveInstructions = `When asked to make or update an interactive answer, such as a calculator with sliders, an adjustable chart or a quiz, call render_ui directly. It displays the answer in this chat without an integration. Never say a view is present unless you have called render_ui. For source code or text-only requests, answer in text.`;
 
-// Routed models can reject named tool choice, e.g. DeepSeek with thinking on.
-// Direct adapters handle their own restrictions, including Claude's auto fallback.
-const namedToolAdapters = new Set([
-  "openai.responses",
-  "anthropic.messages",
-  "google.generative-ai",
-  "mistral.chat",
-]);
+const canRequireTool = (model: LanguageModel) => {
+  if (typeof model === "string") {
+    return false;
+  }
+  if (model.provider === "anthropic.messages") {
+    // Manual thinking and some adaptive models downgrade forced calls to auto.
+    // The SDK still throws if the original choice was required and no call arrives.
+    const capabilities = anthropicModelCapabilities(model.modelId)?.endpoints
+      .messages.capabilities;
+    return (
+      capabilities?.tools.forcedChoice === true &&
+      capabilities.reasoning.adaptive
+    );
+  }
+  // Routed models can reject named tool choice, e.g. DeepSeek with thinking on.
+  return (
+    model.provider === "openai.responses" ||
+    model.provider === "google.generative-ai" ||
+    model.provider === "mistral.chat"
+  );
+};
 
 export const chatToolOptions = (
   model: LanguageModel,
@@ -26,12 +39,7 @@ export const chatToolOptions = (
   message: UIMessage | undefined
 ) => {
   const canRender = tools.render_ui !== undefined;
-  // Suggestions populate the editable composer. Match the submitted text so
-  // retries work too, and an edit asking for code can change the answer format.
-  const interactiveOnly =
-    canRender &&
-    message?.role === "user" &&
-    INTERACTIVE_PROMPTS.includes(messageText(message.parts).trim());
+  const interactiveOnly = canRender && isInteractiveStarter(message);
   const guidance = interactiveOnly
     ? "Call render_ui exactly once to build the requested interactive answer in this chat. Include the working controls and omit any separate text response."
     : interactiveInstructions;
@@ -41,9 +49,7 @@ export const chatToolOptions = (
     tools,
     activeTools: interactiveOnly ? ["render_ui"] : undefined,
     toolChoice:
-      interactiveOnly &&
-      typeof model !== "string" &&
-      namedToolAdapters.has(model.provider)
+      interactiveOnly && canRequireTool(model)
         ? ({ type: "tool", toolName: "render_ui" } as const)
         : undefined,
     // The view is the complete answer. Another step could create a second copy.

@@ -1,3 +1,4 @@
+import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGateway } from "@ai-sdk/gateway";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
@@ -145,6 +146,47 @@ describe("Interactive answers", () => {
         tools: [{ name: "render_ui" }],
       });
       expect(result.steps).toHaveLength(1);
+    }
+  );
+
+  it.each([
+    ["claude-sonnet-4-5-20250929", "enabled"],
+    ["claude-sonnet-5-5", "adaptive"],
+  ])(
+    "lets %s return a recoverable reply when thinking prevents forced tool use",
+    async (id, thinking) => {
+      const text = "Here’s your bill splitter.";
+      const capture = vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model: id,
+          content: [{ type: "text", text }],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 12, output_tokens: 6 },
+        })
+      );
+      const anthropic = createAnthropic({ apiKey: "test", fetch: capture });
+      const result = await generateText({
+        prompt: billPrompt,
+        reasoning: "high",
+        ...chatToolOptions(
+          anthropic(id),
+          "System",
+          { render_ui: createRenderUITool(id) },
+          question(billPrompt)
+        ),
+      });
+      expect(result.text).toBe(text);
+      expect(capture).toHaveBeenCalledOnce();
+      await expect(
+        new Request(...capture.mock.calls[0]).json()
+      ).resolves.toMatchObject({
+        thinking: { type: thinking },
+        tool_choice: { type: "auto" },
+        tools: [{ name: "render_ui" }],
+      });
     }
   );
 
