@@ -1,5 +1,5 @@
 import { isStepCount, tool } from "ai";
-import type { ToolSet, UIMessage } from "ai";
+import type { LanguageModel, ToolSet, UIMessage } from "ai";
 
 import { INTERACTIVE_PROMPTS } from "../config/suggestions";
 import {
@@ -10,7 +10,17 @@ import { messageText } from "../interactive-answer/text";
 
 const interactiveInstructions = `When asked to make or update an interactive answer, such as a calculator with sliders, an adjustable chart or a quiz, call render_ui directly. It displays the answer in this chat without an integration. Never say a view is present unless you have called render_ui. For source code or text-only requests, answer in text.`;
 
+// Routed models can reject named tool choice, e.g. DeepSeek with thinking on.
+// Direct adapters handle their own restrictions, including Claude's auto fallback.
+const namedToolAdapters = new Set([
+  "openai.responses",
+  "anthropic.messages",
+  "google.generative-ai",
+  "mistral.chat",
+]);
+
 export const chatToolOptions = (
+  model: LanguageModel,
   instructions: string,
   tools: ToolSet,
   message: UIMessage | undefined
@@ -22,17 +32,21 @@ export const chatToolOptions = (
     canRender &&
     message?.role === "user" &&
     INTERACTIVE_PROMPTS.includes(messageText(message.parts).trim());
+  const guidance = interactiveOnly
+    ? "Call render_ui exactly once to build the requested interactive answer in this chat. Include the working controls and omit any separate text response."
+    : interactiveInstructions;
   return {
-    instructions: canRender
-      ? `${instructions}\n\n${interactiveInstructions}`
-      : instructions,
+    model,
+    instructions: canRender ? `${instructions}\n\n${guidance}` : instructions,
     tools,
     activeTools: interactiveOnly ? ["render_ui"] : undefined,
-    toolChoice: interactiveOnly
-      ? ({ type: "tool", toolName: "render_ui" } as const)
-      : undefined,
-    // A forced call already supplies the complete answer. Another step would
-    // force a second copy of the same view.
+    toolChoice:
+      interactiveOnly &&
+      typeof model !== "string" &&
+      namedToolAdapters.has(model.provider)
+        ? ({ type: "tool", toolName: "render_ui" } as const)
+        : undefined,
+    // The view is the complete answer. Another step could create a second copy.
     stopWhen: isStepCount(interactiveOnly ? 1 : 20),
   };
 };
