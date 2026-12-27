@@ -1164,10 +1164,9 @@ export const Route = createFileRoute("/api/chat")({
                       modelForStream,
                       finalSystemPrompt,
                       toolset,
-                      messages.at(-1)
+                      messages.at(-1),
+                      reasoningEffort
                     ),
-                    // AI SDK 7 maps this standardized value into each provider's request.
-                    reasoning: reasoningEffort,
                     experimental_transform: smoothStream({
                       delayInMs: 20,
                       chunking: "word",
