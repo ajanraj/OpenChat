@@ -1,5 +1,16 @@
 import { z } from "zod";
 
+// The model writes JSX strings, so the tool schema can't describe their contents.
+export const viewLimits = {
+  minChartPoints: 2,
+  maxChartPoints: 64,
+  label: 160,
+  unit: 20,
+  strokeWidth: 30,
+  elements: 256,
+  depth: 12,
+} as const;
+
 export const answerSummarySchema = z.object({
   title: z.string().trim().min(1).max(120),
   summary: z
