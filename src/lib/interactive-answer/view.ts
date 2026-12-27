@@ -37,7 +37,15 @@ const element = z.discriminatedUnion("tag", [
     y: position.optional(),
     fill: color.optional(),
   }),
-  z.object({ tag: z.literal("value"), label }),
+  z.object({
+    tag: z.literal("value"),
+    label,
+    currency: z
+      .string()
+      .regex(/^[A-Za-z]{3}$/u)
+      .optional()
+      .catch(undefined),
+  }),
   z.object({
     tag: z.literal("button"),
     onClick: event,

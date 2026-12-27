@@ -61,7 +61,7 @@ import {
 	getConnectorTypeFromToolName,
 	isConnectorTool,
 } from "@/lib/config/tools";
-import { answerProgram, plainAnswerPart } from "@/lib/interactive-answer/schema";
+import { plainAnswerPart } from "@/lib/interactive-answer/schema";
 import { isPlainAnswer } from "@/lib/interactive-answer/text";
 import type { ConnectorType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -690,19 +690,20 @@ const renderToolPart = (
 	index: number,
 	id: string,
 	streaming: boolean,
+	unavailableRef?: React.RefCallback<HTMLElement>,
 ) => {
 	if (part.type === "tool-render_ui") {
 		return (
 			<CatchBoundary
 				errorComponent={() => (
-					<div className="whitespace-pre-wrap [overflow-wrap:anywhere]" role="alert">
+					<div className="whitespace-pre-wrap [overflow-wrap:anywhere]" ref={unavailableRef} role="alert">
 						{plainAnswerPart(part)?.text ?? "The interactive answer couldn’t load. Try reloading this chat."}
 					</div>
 				)}
 				getResetKey={() => part.toolCallId}
 			>
 				<React.Suspense fallback={<Loader text="Building interactive answer" />}>
-					<InteractiveAnswer part={part} streaming={streaming} />
+					<InteractiveAnswer part={part} streaming={streaming} unavailableRef={unavailableRef} />
 				</React.Suspense>
 			</CatchBoundary>
 		);
@@ -852,6 +853,7 @@ const renderPartDirectly = (
 	reasoningStates: Record<string, boolean>,
 	reasoningStreamingStates: Record<string, boolean>,
 	toggleReasoning: (partIndex: number) => void,
+	unavailableRef?: React.RefCallback<HTMLElement>,
 ) => {
 	switch (part.type) {
 		case "text":
@@ -884,7 +886,7 @@ const renderPartDirectly = (
 
 		default:
 			if (part.type.startsWith("tool-")) {
-				return renderToolPart(part as ToolUIPart, index, id, isAnimating);
+				return renderToolPart(part as ToolUIPart, index, id, isAnimating, unavailableRef);
 			}
 			if (isErrorPart(part)) {
 				return renderErrorPart(part);
@@ -907,6 +909,7 @@ const renderPartInChainOfThought = (
 	reasoningStates: Record<string, boolean>,
 	reasoningStreamingStates: Record<string, boolean>,
 	toggleReasoning: (partIndex: number) => void,
+	unavailableRef?: React.RefCallback<HTMLElement>,
 ) => {
 	switch (part.type) {
 		case "text": {
@@ -981,7 +984,7 @@ const renderPartInChainOfThought = (
 							).displayName,
 					)
 					: toolType === "render_ui" ? "Interactive answer" : toolType;
-				const toolNode = renderToolPart(toolPart, index, id, isAnimating);
+				const toolNode = renderToolPart(toolPart, index, id, isAnimating, unavailableRef);
 
 				return (
 					<ChainOfThoughtStep key={partKey} label={toolLabel} status="complete">
@@ -1136,16 +1139,21 @@ function useMessageAssistantInnerView({
 		expectsView &&
 		!readOnly &&
 		!combinedParts.some((part) => isPlainAnswer(part) || isErrorPart(part));
-	// Failed calls already explain the failure in the view's fallback.
-	const missingView =
-		needsView && !combinedParts.some((part) => part.type === "tool-render_ui");
+	// Count actual fallbacks. A valid tool input can fail in the worker,
+	// and resetting the view can recover without another model request.
+	const [failedViews, setFailedViews] = useState(0);
+	const trackFailure = React.useCallback((node: HTMLElement | null) => {
+		if (!node) return;
+		setFailedViews((count) => count + 1);
+		return () => setFailedViews((count) => count - 1);
+	}, []);
+	const viewCount = needsView
+		? combinedParts.filter((part) => part.type === "tool-render_ui").length
+		: 0;
+	const missingView = needsView && viewCount === 0;
 	// Regenerating an older answer would also remove the turns after it.
-	const showRetry =
-		needsView &&
-		isLast &&
-		!combinedParts.some(
-			(part) => part.type === "tool-render_ui" && answerProgram(part) !== undefined,
-		);
+	const unavailableRef = needsView && isLast ? trackFailure : undefined;
+	const showRetry = needsView && isLast && viewCount === failedViews;
 
 	const segments = useMemo(
 		() => segmentPartsByAgentBoundaries(combinedParts),
@@ -1385,6 +1393,7 @@ function useMessageAssistantInnerView({
 								reasoningStates,
 								reasoningStreamingStates,
 								toggleReasoning,
+								unavailableRef,
 							);
 
 							return (
@@ -1428,6 +1437,7 @@ function useMessageAssistantInnerView({
 										reasoningStates,
 										reasoningStreamingStates,
 										toggleReasoning,
+										unavailableRef,
 									);
 
 									return chainPart;

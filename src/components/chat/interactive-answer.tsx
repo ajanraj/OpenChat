@@ -1,6 +1,7 @@
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import type { ToolUIPart } from "ai";
 import { useId, useState } from "react";
+import type { ReactNode, RefCallback } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,6 +11,7 @@ import {
 	type AnswerProgram,
 } from "@/lib/interactive-answer/schema";
 import { useAnswerRuntime } from "@/lib/interactive-answer/use-answer-runtime";
+import type { AnswerElement } from "@/lib/interactive-answer/view";
 import { AnswerView } from "./answer-view";
 
 function LoadingView() {
@@ -21,22 +23,40 @@ function LoadingView() {
 	);
 }
 
-function UnavailableView() {
+function UnavailableView({ ref }: { ref?: RefCallback<HTMLElement> }) {
 	return (
-		<p className="text-muted-foreground text-sm" role="status">
+		<p className="text-muted-foreground text-sm" ref={ref} role="status">
 			This interactive view couldn’t load. Ask for a simpler version or a text
 			explanation.
 		</p>
 	);
 }
 
-function AnswerSurface({ program }: { program: AnswerProgram }) {
-	const { container, tree, controls, failed } = useAnswerRuntime(program);
+function hasContent(node: AnswerElement | string): boolean {
+	if (typeof node === "string") return node.trim().length > 0;
+	switch (node.tag) {
+		case "box":
+		case "row":
+		case "grid":
+		case "svg":
+		case "heading":
+		case "text":
+		case "value":
+			return node.children.some(hasContent);
+		default:
+			return true;
+	}
+}
+
+function AnswerSurface({ program, fallback }: { program: AnswerProgram; fallback: ReactNode }) {
+	const { container, tree, current, controls, failed } = useAnswerRuntime(program);
+	const visible = tree && hasContent(tree);
+	const unavailable = failed || (current && !visible);
 	return (
 		<div ref={container}>
-			{failed && <UnavailableView />}
-			{!failed && !tree && <LoadingView />}
-			{!failed && tree && <AnswerView controls={controls} node={tree} />}
+			{unavailable && fallback}
+			{!unavailable && !visible && <LoadingView />}
+			{!failed && visible && <AnswerView controls={controls} node={tree} />}
 		</div>
 	);
 }
@@ -44,9 +64,11 @@ function AnswerSurface({ program }: { program: AnswerProgram }) {
 export function InteractiveAnswer({
 	part,
 	streaming,
+	unavailableRef,
 }: {
 	part: ToolUIPart;
 	streaming: boolean;
+	unavailableRef?: RefCallback<HTMLElement>;
 }) {
 	const [revision, setRevision] = useState(0);
 	const heading = useId();
@@ -54,7 +76,8 @@ export function InteractiveAnswer({
 	const program = answerProgram(part, streaming);
 	const summary = program ?? answerSummarySchema.safeParse(part.input).data;
 
-	if (!summary) return building ? <LoadingView /> : <UnavailableView />;
+	const fallback = building ? <LoadingView /> : <UnavailableView ref={unavailableRef} />;
+	if (!summary) return fallback;
 
 	return (
 		<section
@@ -85,8 +108,7 @@ export function InteractiveAnswer({
 					</Button>
 				)}
 			</div>
-			{program && <AnswerSurface key={revision} program={program} />}
-			{!program && (building ? <LoadingView /> : <UnavailableView />)}
+			{program ? <AnswerSurface fallback={fallback} key={revision} program={program} /> : fallback}
 		</section>
 	);
 }
