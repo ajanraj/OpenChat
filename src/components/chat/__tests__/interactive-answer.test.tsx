@@ -1,9 +1,18 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { ToolUIPart } from "ai";
+import type { ToolUIPart, UIMessage } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { INTERACTIVE_PROMPTS } from "@/lib/config/suggestions";
+import { summaryTextSchema } from "@/lib/interactive-answer/schema";
 import { parseFrame } from "@/lib/interactive-answer/view";
 import type { AnswerCommand, AnswerFrame } from "@/lib/interactive-answer/view";
+import { Conversation } from "../conversation";
 import { InteractiveAnswer } from "../interactive-answer";
+
+vi.mock("../message-user", () => ({ MessageUser: () => null }));
+vi.mock("@/components/prompt-kit/markdown", () => ({
+	Markdown: ({ children }: { children: string }) => <p>{children}</p>,
+}));
 
 const setup = "const [n, setN] = useState(4)";
 const slider =
@@ -67,6 +76,54 @@ describe("Interactive chat answers", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
+	});
+
+	it("offers regeneration with the current model only after a starter finishes without a view", async () => {
+		const onReload = vi.fn<(id: string) => void>();
+		const originalReload = vi.fn();
+		const actions = { onBranch: vi.fn(), onDelete: vi.fn(), onEdit: vi.fn() };
+		const reply: UIMessage["parts"] = [
+			{ type: "step-start" },
+			{ type: "custom", kind: "anthropic.message_start" },
+			{ type: "text", text: "Here’s your bill splitter." },
+		];
+		const chat = (
+			status: "streaming" | "ready" | "error",
+			parts = reply,
+			prompt = INTERACTIVE_PROMPTS[0],
+			selectedModel = "claude-4-5-sonnet-reasoning",
+		) => (
+			<TooltipProvider>
+				<Conversation
+					{...actions}
+					messages={[
+						{ id: "request", role: "user", parts: [{ type: "text", text: prompt }] },
+						{ id: "reply", role: "assistant", model: "claude-4-5-sonnet-reasoning", parts },
+					]}
+					onReload={selectedModel === "gpt-6-luna" ? onReload : originalReload}
+					selectedModel={selectedModel}
+					status={status}
+				/>
+			</TooltipProvider>
+		);
+		const missing = /didn’t create the interactive view/i;
+		const { rerender } = render(chat("streaming"));
+		expect(screen.queryByText(missing)).toBeNull();
+		rerender(chat("error"));
+		expect(screen.getByText(missing)).toBeTruthy();
+		rerender(chat("ready"));
+		expect(screen.getByText(missing).getAttribute("role")).toBe("status");
+		rerender(chat("ready", reply, INTERACTIVE_PROMPTS[0], "gpt-6-luna"));
+		fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+		expect(onReload).toHaveBeenCalledWith("reply");
+		expect(originalReload).not.toHaveBeenCalled();
+		rerender(chat("ready", reply, "Explain how to split a bill"));
+		expect(screen.queryByText(missing)).toBeNull();
+		rerender(chat("ready", [summaryTextSchema.parse(answer)]));
+		expect(screen.queryByText(missing)).toBeNull();
+		rerender(chat("ready", [completed]));
+		await screen.findByRole("heading", { name: answer.title });
+		expect(screen.queryByText(missing)).toBeNull();
 	});
 
 	it("restores the last edit when a pending worker scrolls out and back into view", () => {

@@ -8,6 +8,9 @@ import {
   SlidersHorizontalIcon,
   SparkleIcon,
 } from "@phosphor-icons/react/dist/ssr";
+import type { UIMessage } from "ai";
+
+import { messageText } from "../interactive-answer/text";
 
 export const INTERACTIVE_PROMPTS = [
   "Make a bill splitter with sliders for the tip and group size",
@@ -15,6 +18,12 @@ export const INTERACTIVE_PROMPTS = [
   "Make a short quiz to practise Spanish vocabulary",
   "Make a chart of how my savings grow as I change my monthly deposit",
 ];
+
+// Suggestions populate the editable composer. Use the submitted text so
+// Regenerate works and an edit can change the requested answer format.
+export const isInteractiveStarter = (message: UIMessage | undefined) =>
+  message?.role === "user" &&
+  INTERACTIVE_PROMPTS.includes(messageText(message.parts).trim());
 
 export const SUGGESTIONS = [
   {

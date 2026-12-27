@@ -12,9 +12,11 @@ import { ImageSkeleton } from "@/components/prompt-kit/image-skeleton";
 import { Loader } from "@/components/prompt-kit/loader";
 import { MODELS_MAP } from "@/lib/config/models";
 import { type ReasoningEffort } from "@/lib/config/schemas";
+import { isInteractiveStarter } from "@/lib/config/suggestions";
 import {
 	getMessageReasoningEffort,
 	supportsReasoningEffort,
+	supportsToolCalling,
 } from "@/lib/model-utils";
 import type { Message as MessageSchema } from "../../../convex/schema/message";
 import { Message } from "./message";
@@ -127,6 +129,13 @@ const Conversation = React.memo(
 								(message as MessageWithExtras).clientId ?? message.id;
 							const messageModel =
 								message.model ?? (message.role === "user" ? (selectedModel ?? "") : "");
+							const expectsView =
+								message.role === "assistant" &&
+								(messageStatus === "ready" || messageStatus === "error") &&
+								isInteractiveStarter(messages[index - 1]) &&
+								supportsToolCalling(
+									message.metadata?.modelId ?? message.model ?? (isLast ? selectedModel ?? "" : ""),
+								);
 							const messageReasoningEffort = getMessageReasoningEffort(
 								messageModel,
 								message.metadata?.reasoningEffort,
@@ -135,6 +144,7 @@ const Conversation = React.memo(
 
 							return (
 								<Message
+									expectsView={expectsView}
 									hasScrollAnchor={hasScrollAnchor}
 									id={message.id}
 									isLast={isLast}
@@ -146,7 +156,7 @@ const Conversation = React.memo(
 									onBranch={() => onBranch(message.id)}
 									onDelete={onDelete}
 									onEdit={onEdit}
-									onReload={() => onReload(message.id)}
+									onReload={onReload}
 									parts={message.parts}
 									reasoningEffort={messageReasoningEffort}
 									status={messageStatus}
