@@ -61,7 +61,7 @@ import {
 	getConnectorTypeFromToolName,
 	isConnectorTool,
 } from "@/lib/config/tools";
-import { plainAnswerPart } from "@/lib/interactive-answer/schema";
+import { answerProgram, plainAnswerPart } from "@/lib/interactive-answer/schema";
 import { isPlainAnswer } from "@/lib/interactive-answer/text";
 import type { ConnectorType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -1123,21 +1123,29 @@ function useMessageAssistantInnerView({
 	metadata,
 	readOnly = false,
 }: MessageAssistantProps) {
-	const combinedParts = parts || [];
-	// A provider can finish in automatic tool mode with just an introduction.
-	// Rendered views, shared summaries and explicit errors have their own UI.
-	const missingView =
+	// The SDK can also identify render_ui by name on a dynamic tool part.
+	const combinedParts = useMemo(
+		() => (parts ?? []).map((part) =>
+			part.type === "dynamic-tool" && part.toolName === "render_ui"
+				? { ...part, type: "tool-render_ui" as const }
+				: part,
+		),
+		[parts],
+	);
+	const needsView =
 		expectsView &&
 		!readOnly &&
-		!combinedParts.some(
-			(part) =>
-				isToolInvocationPart(part) ||
-				isPlainAnswer(part) ||
-				isErrorPart(part) ||
-				part.type === "file",
-		);
+		!combinedParts.some((part) => isPlainAnswer(part) || isErrorPart(part));
+	// Failed calls already explain the failure in the view's fallback.
+	const missingView =
+		needsView && !combinedParts.some((part) => part.type === "tool-render_ui");
 	// Regenerating an older answer would also remove the turns after it.
-	const showRetry = missingView && isLast;
+	const showRetry =
+		needsView &&
+		isLast &&
+		!combinedParts.some(
+			(part) => part.type === "tool-render_ui" && answerProgram(part) !== undefined,
+		);
 
 	const segments = useMemo(
 		() => segmentPartsByAgentBoundaries(combinedParts),

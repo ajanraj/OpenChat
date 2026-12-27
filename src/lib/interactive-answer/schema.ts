@@ -1,3 +1,4 @@
+import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import { z } from "zod";
 
 // The model writes JSX strings, so the tool schema can't describe their contents.
@@ -72,6 +73,24 @@ export const streamingAnswer = (input: unknown) => {
         ...partial.data,
         view: partial.data.view.slice(0, -1),
       }).data
+    : undefined;
+};
+
+export const wasDisplayed = (part: ToolUIPart | DynamicToolUIPart) =>
+  part.state === "output-available" &&
+  part.preliminary !== true &&
+  part.output === "Displayed";
+
+// A saved tool result can have a readable summary but no runnable program.
+export const answerProgram = (
+  part: ToolUIPart | DynamicToolUIPart,
+  streaming = false
+) => {
+  if (streaming && part.state === "input-streaming") {
+    return streamingAnswer(part.input);
+  }
+  return wasDisplayed(part) || (streaming && part.state === "input-available")
+    ? interactiveAnswerSchema.safeParse(part.input).data
     : undefined;
 };
 
