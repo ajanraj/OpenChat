@@ -51,6 +51,13 @@ const sanitizePart = <Part>(
       return plainAnswerPart(p) ?? { type: "redacted" };
     }
 
+    // Forks can use a different provider account. Stored item IDs and encrypted
+    // reasoning refer to the original conversation, including removed calls.
+    if (type === "text" || type === "reasoning") {
+      const { providerMetadata: _private, ...visible } = p;
+      return visible;
+    }
+
     if (type === "dynamic-tool") {
       return { type: "redacted" };
     }
@@ -75,6 +82,7 @@ const sanitizePart = <Part>(
  *
  * This function handles:
  * - Only search results, search queries and completed answer summaries are shared from tools.
+ * - Text and reasoning keep their visible content without provider metadata.
  * - File URL redaction: URLs replaced with 'redacted' when hideFiles is true
  * - Error handling: fails closed with safe placeholder on processing errors
  *

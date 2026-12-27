@@ -67,7 +67,7 @@ import {
 import type { DetectedError } from "@/lib/provider-error-detector";
 import { sanitizeUserInput } from "@/lib/sanitize";
 import { uploadBlobToR2 } from "@/lib/server-upload-helpers";
-import { renderUITool } from "@/lib/tools/render-ui";
+import { createRenderUITool } from "@/lib/tools/render-ui";
 import { createMeteredSearchTool } from "@/lib/tools/search-credit-metering";
 
 type ChatModel = (typeof MODELS_MAP)[string];
@@ -290,14 +290,17 @@ const parseChatRequest = async (
     return rejectRequest("'chatId' must be a non-empty string.");
   }
 
-  const messageList = await parseChatMessages(messages);
-  if (!(messageList && isId<"chats">(chatId))) {
-    return invalidInput();
-  }
-
   const options = parseChatOptions(fields);
   if (!options.ok) {
     return options;
+  }
+  const { model } = options.value;
+  const messageList = await parseChatMessages(
+    messages,
+    supportsToolCalling(model) ? model : undefined
+  );
+  if (!(messageList && isId<"chats">(chatId))) {
+    return invalidInput();
   }
   return {
     ok: true,
@@ -1098,7 +1101,7 @@ export const Route = createFileRoute("/api/chat")({
 
                 const toolset: Record<string, Tool> = {};
                 if (supportsTools) {
-                  toolset.render_ui = renderUITool;
+                  toolset.render_ui = createRenderUITool(selectedModel.id);
                 }
 
                 const meteredSearchTool = createMeteredSearchTool({

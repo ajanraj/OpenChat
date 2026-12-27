@@ -6,15 +6,17 @@ import type {
   UIMessage,
 } from "ai";
 
-import { summaryTextSchema } from "./schema";
+import { interactiveAnswerSchema, summaryTextSchema } from "./schema";
 
 export const isPlainAnswer = (part: object) =>
   "format" in part && part.format === "plain";
 
+const wasDisplayed = (part: ToolUIPart | DynamicToolUIPart) =>
+  part.state === "output-available" && part.output === "Displayed";
+
 // The private chat still displays a valid summary if rendering failed.
 const visibleAnswer = (part: ToolUIPart | DynamicToolUIPart) =>
-  part.state === "output-error" ||
-  (part.state === "output-available" && part.output === "Displayed")
+  part.state === "output-error" || wasDisplayed(part)
     ? summaryTextSchema.safeParse(part.input).data
     : undefined;
 
@@ -23,7 +25,10 @@ export const messageText = (parts: UIMessage["parts"]): string => {
   let text = "";
   let afterAnswer = false;
   for (const part of parts) {
-    const visible = part.type === "tool-render_ui" ? visibleAnswer(part) : part;
+    const visible =
+      isToolUIPart(part) && getToolName(part) === "render_ui"
+        ? visibleAnswer(part)
+        : part;
     if (visible?.type !== "text" || visible.text === "") {
       continue;
     }
@@ -37,39 +42,117 @@ export const messageText = (parts: UIMessage["parts"]): string => {
   return text;
 };
 
-// A sibling tool can carry the entire batch, even when streaming stopped
-// before render_ui arrived. Replay individual calls with their other metadata.
-const withoutBatch = (metadata: ProviderMetadata): ProviderMetadata =>
-  Object.fromEntries(
-    Object.entries(metadata).map(
-      ([provider, { parallelToolCall: _batch, ...rest }]) => [provider, rest]
-    )
-  );
-
-/** Private storage keeps the program. Later models receive only its visible text. */
-export const forModelHistory = (message: UIMessage): UIMessage => {
-  if (message.role !== "assistant") {
-    return message;
+// OpenAI expands a parallel call into numbered children. Do not assume all
+// siblings arrived just because each of the calls we saw has a result.
+const hasAllChildren = (step: UIMessage["parts"]) => {
+  const tools = step.filter(isToolUIPart);
+  const batch = tools[0]?.callProviderMetadata?.openai?.parallelToolCall;
+  if (
+    typeof batch !== "object" ||
+    batch === null ||
+    !("count" in batch) ||
+    batch.count !== tools.length
+  ) {
+    return false;
   }
+  const { toolCallId } = batch;
+  return (
+    typeof toolCallId === "string" &&
+    tools.every((tool, index) => tool.toolCallId === `${toolCallId}_${index}`)
+  );
+};
+
+const canReplayView = (
+  part: ToolUIPart | DynamicToolUIPart,
+  toolModelId?: string
+) =>
+  toolModelId !== undefined &&
+  part.toolMetadata?.modelId === toolModelId &&
+  wasDisplayed(part) &&
+  interactiveAnswerSchema.safeParse(part.input).success;
+
+const historyStep = (step: UIMessage["parts"], toolModelId?: string) => {
+  let replacedCall = false;
+  let hadBatch = false;
+  // Even an interrupted batch can include the view in a sibling's metadata.
+  // Replay individual calls without the original wrapper.
+  const withoutBatch = (metadata: ProviderMetadata): ProviderMetadata =>
+    Object.fromEntries(
+      Object.entries(metadata).map(
+        ([provider, { parallelToolCall, ...rest }]) => {
+          hadBatch ||= parallelToolCall !== undefined;
+          return [provider, rest];
+        }
+      )
+    );
+
   const parts: UIMessage["parts"] = [];
-  for (const part of message.parts) {
+  for (const part of step) {
     if (!isToolUIPart(part)) {
       parts.push(part);
-    } else if (getToolName(part) === "render_ui") {
+      continue;
+    }
+    const name = getToolName(part);
+    // Failed OpenAI wrappers can hold every child's raw input. A stopped
+    // sibling without a result also makes the next SDK request invalid.
+    if (
+      name === "parallel" ||
+      part.state === "input-streaming" ||
+      part.state === "input-available" ||
+      (part.state === "output-available" && part.preliminary === true)
+    ) {
+      replacedCall = true;
+      continue;
+    }
+    if (name === "render_ui" && !canReplayView(part, toolModelId)) {
+      replacedCall = true;
       const summary = visibleAnswer(part);
       if (summary) {
         parts.push(summary);
       }
-    } else {
-      const tool = { ...part };
-      if (tool.callProviderMetadata) {
-        tool.callProviderMetadata = withoutBatch(tool.callProviderMetadata);
-      }
-      if ("resultProviderMetadata" in tool && tool.resultProviderMetadata) {
-        tool.resultProviderMetadata = withoutBatch(tool.resultProviderMetadata);
-      }
-      parts.push(tool);
+      continue;
     }
+    const tool = { ...part };
+    if (tool.callProviderMetadata) {
+      tool.callProviderMetadata = withoutBatch(tool.callProviderMetadata);
+    }
+    if ("resultProviderMetadata" in tool && tool.resultProviderMetadata) {
+      tool.resultProviderMetadata = withoutBatch(tool.resultProviderMetadata);
+    }
+    parts.push(tool);
   }
-  return { ...message, parts };
+  // A stream can stop after reasoning but before the call even starts.
+  const hasOutput = parts.some(
+    (part) => part.type === "text" || isToolUIPart(part)
+  );
+  return replacedCall || !hasOutput || (hadBatch && !hasAllChildren(step))
+    ? parts.filter(
+        ({ type }) => type !== "reasoning" && type !== "reasoning-file"
+      )
+    : parts;
+};
+
+/** Only the tool-capable model that created a view can use its program for edits. */
+export const forModelHistory = (
+  message: UIMessage,
+  toolModelId?: string
+): UIMessage => {
+  if (message.role !== "assistant") {
+    return message;
+  }
+  // The free router can choose a different model on every turn.
+  const target = toolModelId === "openrouter/free" ? undefined : toolModelId;
+  let step: UIMessage["parts"] = [];
+  const steps = [step];
+  for (const part of message.parts) {
+    if (part.type === "step-start" || part.type === "steering-message") {
+      step = [];
+      steps.push(step);
+    }
+    step.push(part);
+  }
+  return {
+    ...message,
+    parts: steps.flatMap((group) => historyStep(group, target)),
+  };
 };
