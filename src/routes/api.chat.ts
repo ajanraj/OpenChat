@@ -41,7 +41,7 @@ import {
   createStreamingError,
   shouldShowInConversation,
 } from "@/lib/error-utils";
-import { answerHistory, messageText } from "@/lib/interactive-answer/text";
+import { messageText } from "@/lib/interactive-answer/text";
 import {
   createMessageCreditTracker,
   shouldRefundGeneration,
@@ -1163,9 +1163,7 @@ export const Route = createFileRoute("/api/chat")({
                   streamText({
                     model: modelForStream,
                     instructions: finalSystemPrompt,
-                    messages: await convertToModelMessages(
-                      answerHistory(messages, supportsTools)
-                    ),
+                    messages: await convertToModelMessages(messages),
                     tools: toolset,
                     stopWhen: isStepCount(20),
                     // AI SDK 7 maps this standardized value into each provider's request.

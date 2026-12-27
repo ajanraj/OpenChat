@@ -9,6 +9,8 @@ import type {
   UIMessage,
 } from "ai";
 
+import { forModelHistory } from "@/lib/interactive-answer/text";
+
 import type { Doc } from "../../convex/_generated/dataModel";
 
 // Type alias for message parts array
@@ -224,7 +226,7 @@ export const parseChatMessages = async (messages: unknown[]) => {
     messages: messages.map(normalizeAssistantHistory),
   });
   return result.success && result.data.every(({ role }) => role !== "system")
-    ? result.data
+    ? result.data.map(forModelHistory)
     : undefined;
 };
 

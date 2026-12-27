@@ -90,7 +90,7 @@ describe("chat request messages", () => {
     ]);
   });
 
-  it("keeps tool history and file-only messages after a display-only error", async () => {
+  it("keeps answer summaries and file-only messages after a display-only error", async () => {
     const error = {
       type: "error",
       error: { code: "FAILED", message: "Try again" },
@@ -108,7 +108,11 @@ describe("chat request messages", () => {
     const followUp = { id: "follow", role: "user", parts: [file] };
     await expect(
       parseChatMessages([user, prior, followUp])
-    ).resolves.toMatchObject([user, { ...prior, parts: [answer] }, followUp]);
+    ).resolves.toMatchObject([
+      user,
+      { ...prior, parts: [{ type: "text", text: "Budget\n£50" }] },
+      followUp,
+    ]);
   });
 });
 
