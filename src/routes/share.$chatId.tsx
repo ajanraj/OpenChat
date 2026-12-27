@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import { ShareView } from "@/components/share/share-view";
 import { api } from "@/convex/_generated/api";
 import { APP_BASE_URL } from "@/lib/config/constants";
+import { chatShareUrl } from "@/lib/routes";
 
 const ShareChatPage = () => {
   const { chatId } = Route.useParams();
@@ -77,7 +78,7 @@ export const Route = createFileRoute("/share/$chatId")({
       { property: "og:type", content: "article" },
       {
         property: "og:url",
-        content: `${APP_BASE_URL}/share/${params.chatId}`,
+        content: chatShareUrl(params.chatId, APP_BASE_URL),
       },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: "Chat" },
