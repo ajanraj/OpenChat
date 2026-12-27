@@ -199,9 +199,24 @@ describe(sanitizeMessageParts, () => {
       const result = sanitizeMessageParts(
         [
           {
+            type: "reasoning",
+            text: "Checking the list",
+            providerMetadata: {
+              openai: {
+                itemId: "rs_private",
+                reasoningEncryptedContent: "private",
+              },
+            },
+          },
+          {
             ...answer,
             rawInput: "private",
             callProviderMetadata: { secret: true },
+          },
+          {
+            type: "text",
+            text: "All set",
+            providerMetadata: { openai: { itemId: "msg_private" } },
           },
           { ...answer, state: "output-error", errorText: "private" },
           { ...answer, input: { secret: "private" } },
@@ -210,7 +225,9 @@ describe(sanitizeMessageParts, () => {
         { hideFiles: true }
       );
       expect(result).toStrictEqual([
+        { type: "reasoning", text: "Checking the list" },
         { type: "text", format: "plain", text: "Packing\nBring shoes." },
+        { type: "text", text: "All set" },
         { type: "redacted" },
         { type: "redacted" },
         { type: "redacted" },

@@ -220,12 +220,15 @@ const normalizeAssistantHistory = (message: unknown) => {
 };
 
 /** Validate before any request content is saved, sanitized or passed to a model. */
-export const parseChatMessages = async (messages: unknown[]) => {
+export const parseChatMessages = async (
+  messages: unknown[],
+  toolModelId?: string
+) => {
   const result = await safeValidateUIMessages({
     messages: messages.map(normalizeAssistantHistory),
   });
   return result.success && result.data.every(({ role }) => role !== "system")
-    ? result.data.map(forModelHistory)
+    ? result.data.map((message) => forModelHistory(message, toolModelId))
     : undefined;
 };
 

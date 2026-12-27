@@ -1,5 +1,7 @@
+import { createOpenAI } from "@ai-sdk/openai";
 import {
   convertToModelMessages,
+  generateText,
   readUIMessageStream,
   simulateReadableStream,
   streamText,
@@ -16,7 +18,7 @@ import {
 import { messageText } from "@/lib/interactive-answer/text";
 import { compactMessagePartsForStorage } from "@/lib/message-parts-storage";
 
-import { renderUITool } from "../render-ui";
+import { createRenderUITool } from "../render-ui";
 
 const calculator = {
   title: "Split the bill",
@@ -28,16 +30,74 @@ const calculator = {
   ],
 };
 
-const replay = async (messages: unknown[]) => {
-  const parsed = await parseChatMessages(messages);
+const replay = async (messages: unknown[], toolModelId?: string) => {
+  const parsed = await parseChatMessages(messages, toolModelId);
   if (!parsed) {
     throw new Error("Valid private history was rejected");
   }
   return await convertToModelMessages(parsed);
 };
 
+const modelId = "gpt-6-astra";
+const displayed = {
+  type: "tool-render_ui",
+  toolCallId: "call_bill",
+  input: calculator,
+  state: "output-available",
+  output: "Displayed",
+};
+const summary = `${calculator.title}\n${calculator.summary}`;
+const storedItem = (type: "reasoning" | "text", itemId: string) => ({
+  type,
+  text: "Estimate",
+  providerMetadata: { openai: { itemId } },
+});
+
+// Capture the Responses payload after the adapter turns stored IDs into references.
+const followUp = async (call: object) => {
+  let body: unknown;
+  const openai = createOpenAI({
+    apiKey: "test",
+    fetch: async (url, init) => {
+      body = await new Request(url, init).json();
+      return Response.json({ output: [] });
+    },
+  });
+  const parts = [
+    storedItem("reasoning", "rs_previous"),
+    storedItem("text", "msg_previous"),
+    { type: "step-start" },
+    storedItem("reasoning", "rs_bill"),
+    {
+      type: displayed.type,
+      toolCallId: displayed.toolCallId,
+      input: calculator,
+      toolMetadata: { modelId },
+      ...call,
+    },
+  ];
+  // Message metadata may have been refreshed independently of the parts.
+  const reply = {
+    id: "reply",
+    role: "assistant",
+    metadata: { modelId },
+    parts,
+  };
+  const edit = { type: "text", text: "Add a tip slider" };
+  const messages = await replay(
+    [reply, { id: "edit", role: "user", parts: [edit] }],
+    modelId
+  );
+  await generateText({
+    model: openai.responses(modelId),
+    messages,
+    maxRetries: 0,
+  });
+  return body;
+};
+
 describe("Interactive answers", () => {
-  it("stores the complete program but only sends its visible summary on later turns", async () => {
+  it("stores the program with its origin and sends only a summary to text-only models", async () => {
     const input = JSON.stringify(calculator);
     const split = input.indexOf("<value") + 4;
     const model = new MockLanguageModelV4({
@@ -78,7 +138,7 @@ describe("Interactive answers", () => {
     const result = streamText({
       model,
       prompt: "Make an adjustable bill splitter",
-      tools: { render_ui: renderUITool },
+      tools: { render_ui: createRenderUITool(modelId) },
     });
     const snapshots = await Array.fromAsync(
       readUIMessageStream({
@@ -103,6 +163,7 @@ describe("Interactive answers", () => {
     ]);
     expect(stored.at(-1)).toMatchObject({
       type: "tool-render_ui",
+      toolMetadata: { modelId },
       state: "output-available",
       input: calculator,
       output: "Displayed",
@@ -125,6 +186,52 @@ describe("Interactive answers", () => {
     expect(JSON.stringify(history)).not.toContain(calculator.setup);
   });
 
+  it("keeps the original call and reasoning paired for edits by the same model", async () => {
+    const body = await followUp(displayed);
+    expect(body).toMatchObject({
+      input: [
+        { type: "item_reference", id: "rs_previous" },
+        { type: "item_reference", id: "msg_previous" },
+        { type: "item_reference", id: "rs_bill" },
+        {
+          type: "function_call",
+          call_id: "call_bill",
+          name: "render_ui",
+          arguments: JSON.stringify(calculator),
+        },
+        {
+          type: "function_call_output",
+          call_id: "call_bill",
+          output: "Displayed",
+        },
+        { role: "user" },
+      ],
+    });
+  });
+
+  it.each([
+    { ...displayed, toolMetadata: { modelId: "another-model" } },
+    { state: "output-error", errorText: "private failure" },
+    { state: "input-streaming" },
+    { state: "input-available" },
+  ])(
+    "removes only the affected step's reasoning when replacing $state",
+    async (call) => {
+      const body = await followUp(call);
+      expect(body).toMatchObject({
+        input: [
+          { type: "item_reference", id: "rs_previous" },
+          { type: "item_reference", id: "msg_previous" },
+          ...(call.state.startsWith("output-")
+            ? [{ role: "assistant", content: summary }]
+            : []),
+          { role: "user" },
+        ],
+      });
+      expect(JSON.stringify(body)).not.toContain(calculator.setup);
+    }
+  );
+
   it("keeps a failed view's visible summary in copies and follow-ups", async () => {
     const failed = {
       type: "tool-render_ui" as const,
@@ -133,7 +240,6 @@ describe("Interactive answers", () => {
       input: { ...calculator, view: [] },
       errorText: "private error",
     };
-    const summary = `${calculator.title}\n${calculator.summary}`;
     expect(messageText([failed])).toBe(summary);
     expect(messageText([{ ...failed, input: { title: "Incomplete" } }])).toBe(
       ""
@@ -147,11 +253,56 @@ describe("Interactive answers", () => {
     expect(JSON.stringify(history)).not.toContain("private error");
   });
 
+  it.each(["openrouter/free", undefined])(
+    "does not replay a program from a routed or unknown origin (%s)",
+    async (origin) => {
+      const target = origin ?? modelId;
+      const toolMetadata =
+        origin === undefined ? undefined : { modelId: origin };
+      const parts = [{ ...displayed, toolMetadata }];
+      const prior = {
+        id: "reply",
+        role: "assistant",
+        metadata: { modelId: target },
+        parts,
+      };
+      const history = await replay([prior], target);
+      expect(history).toMatchObject([
+        { role: "assistant", content: [{ type: "text", text: summary }] },
+      ]);
+    }
+  );
+
+  it("omits an unexpanded parallel wrapper and reasoning from an interrupted step", async () => {
+    const wrapper = {
+      type: "tool-parallel",
+      toolCallId: "batch",
+      state: "output-error",
+      input: {
+        tool_uses: [
+          { recipient_name: "functions.render_ui", parameters: calculator },
+        ],
+      },
+      errorText: "Unknown tool",
+    };
+    const parts = [
+      storedItem("reasoning", "rs_batch"),
+      wrapper,
+      { type: "step-start" },
+      storedItem("reasoning", "rs_stopped"),
+    ];
+    await expect(
+      replay([{ id: "reply", role: "assistant", parts }])
+    ).resolves.toStrictEqual([]);
+  });
+
   it("keeps a sibling search result without replaying the original batch arguments", async () => {
     const input = { query: "tip" };
     const metadata = {
       openai: {
         parallelToolCall: {
+          toolCallId: "batch",
+          count: 2,
           input: JSON.stringify({
             tool_uses: [
               { recipient_name: "functions.search", parameters: input },
@@ -178,7 +329,10 @@ describe("Interactive answers", () => {
       state: "output-available",
       input: calculator,
       output: "Displayed",
-    };
+    } as const;
+    expect(messageText([answer, { ...answer, toolName: "search" }])).toBe(
+      summary
+    );
     const history = await replay([
       { id: "reply", role: "assistant", parts: [search, answer] },
     ]);
@@ -192,7 +346,7 @@ describe("Interactive answers", () => {
             input,
             providerOptions: { google: metadata.google },
           },
-          { type: "text", text: `${calculator.title}\n${calculator.summary}` },
+          { type: "text", text: summary },
         ],
       },
       {
@@ -209,9 +363,13 @@ describe("Interactive answers", () => {
     expect(JSON.stringify(history)).not.toContain("render_ui");
     // A stopped stream can save the first call without its later siblings.
     const partial = await parseChatMessages([
-      { id: "reply", role: "assistant", parts: [search] },
+      {
+        id: "reply",
+        role: "assistant",
+        parts: [storedItem("reasoning", "rs_batch"), search],
+      },
     ]);
-    expect(partial?.[0]?.parts).toHaveLength(1);
+    expect(partial?.[0]?.parts).toMatchObject([{ type: "tool-search", input }]);
     expect(JSON.stringify(partial)).not.toContain("render_ui");
   });
 
@@ -222,6 +380,12 @@ describe("Interactive answers", () => {
         role: "assistant",
         parts: [
           { type: "text", text: "Here is my estimate." },
+          {
+            type: "tool-search",
+            toolCallId: "pending",
+            state: "input-available",
+            input: { query: "tip" },
+          },
           {
             type: "tool-render_ui",
             toolCallId: "call",
