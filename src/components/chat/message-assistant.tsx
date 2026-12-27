@@ -694,7 +694,7 @@ const renderToolPart = (
 		return (
 			<CatchBoundary
 				errorComponent={() => (
-					<div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+					<div className="whitespace-pre-wrap [overflow-wrap:anywhere]" role="alert">
 						{plainAnswerPart(part)?.text ?? "The interactive answer couldn’t load. Try reloading this chat."}
 					</div>
 				)}

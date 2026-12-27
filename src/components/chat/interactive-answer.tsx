@@ -72,9 +72,9 @@ export function InteractiveAnswer({
 		>
 			<div className="flex items-start justify-between gap-2">
 				<div className="flex min-w-0 flex-col gap-1">
-					<h3 className="font-semibold text-base tracking-tight" id={heading}>
+					<h2 className="font-semibold text-base tracking-tight" id={heading}>
 						{summary.title}
-					</h3>
+					</h2>
 					<p className="whitespace-pre-line text-muted-foreground text-sm leading-relaxed">
 						{summary.summary}
 					</p>

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ToolUIPart } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseFrame } from "@/lib/interactive-answer/view";
 import type { AnswerCommand, AnswerFrame } from "@/lib/interactive-answer/view";
 import { InteractiveAnswer } from "../interactive-answer";
 
@@ -65,6 +66,110 @@ describe("Interactive chat answers", () => {
 	});
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		vi.useRealTimers();
+	});
+
+	it("restores the last edit when a pending worker scrolls out and back into view", () => {
+		const show = vi.fn<(visible: boolean) => void>();
+		const disconnect = vi.fn();
+		vi.stubGlobal(
+			"IntersectionObserver",
+			class {
+				observe = vi.fn();
+				disconnect = disconnect;
+				constructor(notify: (entries: { isIntersecting: boolean }[]) => void) {
+					show.mockImplementation((isIntersecting) =>
+						act(() => notify([{ isIntersecting }])),
+					);
+				}
+			},
+		);
+		const { unmount } = render(<InteractiveAnswer part={completed} streaming={false} />);
+		show(false);
+		expect(workers).toHaveLength(0);
+		show(true);
+		workers[0].reply(frame(4));
+		fireEvent.change(screen.getByRole("slider"), { target: { value: "7" } });
+		show(false);
+		expect(workers[0].terminate).not.toHaveBeenCalled();
+		workers[0].reply(frame(7));
+		expect(workers[0].terminate).toHaveBeenCalledOnce();
+		show(true);
+		expect(workers[1].messages).toStrictEqual([
+			{ program: { setup, view: answer.view }, state: "[7]" },
+		]);
+		workers[1].reply(frame(7));
+		expect(screen.getByRole("slider")).toHaveProperty("value", "7");
+		unmount();
+		expect(disconnect).toHaveBeenCalledOnce();
+	});
+
+	it("times out only when the worker stops making progress", () => {
+		vi.useFakeTimers();
+		render(<InteractiveAnswer part={completed} streaming={false} />);
+		const worker = workers[0];
+		worker.reply(frame(4));
+		const slider = screen.getByRole("slider");
+		fireEvent.change(slider, { target: { value: "5" } });
+		fireEvent.change(slider, { target: { value: "6" } });
+		act(() => {
+			vi.advanceTimersByTime(8_000);
+		});
+		worker.reply(frame(5));
+		act(() => {
+			vi.advanceTimersByTime(3_000);
+		});
+		expect(worker.terminate).not.toHaveBeenCalled();
+		expect(slider).toHaveProperty("value", "6");
+		act(() => {
+			vi.advanceTimersByTime(7_000);
+		});
+		expect(worker.terminate).toHaveBeenCalledOnce();
+		expect(screen.getByRole("status").textContent).toContain("couldn’t load");
+	});
+
+	it("preserves focus and the draft when an earlier box appears before a keyed input group", () => {
+		render(<InteractiveAnswer part={completed} streaming={false} />);
+		const update = (value: number) => {
+			const input = { ...frame(value).tree, tag: "number" };
+			const group = { tag: "box", key: "group", children: [input] };
+			const notice = { tag: "box", children: ["Large group"] };
+			const children = value > 7 ? [notice, group] : [group];
+			const tree = { tag: "box", children };
+			workers[0].reply(parseFrame(JSON.stringify({ tree, state: "[]" })));
+		};
+		update(7);
+		const input = screen.getByRole("spinbutton");
+		input.focus();
+		fireEvent.change(input, { target: { value: "08" } });
+		update(8);
+		expect(screen.getByText("Large group")).toBeTruthy();
+		expect(document.activeElement).toBe(input);
+		expect(screen.getByRole("spinbutton")).toHaveProperty("value", "08");
+	});
+
+	it("preserves chart selection when a sibling appears and nests headings under the answer", () => {
+		render(<InteractiveAnswer part={completed} streaming={false} />);
+		const worker = workers[0];
+		const chart: AnswerFrame["tree"] = {
+			tag: "chart",
+			type: "line",
+			data: [
+				{ label: "May", value: 4 },
+				{ label: "June", value: 8 },
+			],
+			children: [],
+		};
+		worker.reply({ tree: { tag: "box", children: [chart] }, state: "[]" });
+		const input = screen.getByRole("slider", { name: "Inspect chart values" });
+		fireEvent.change(input, { target: { value: "0" } });
+		worker.reply({
+			tree: { tag: "box", children: [{ tag: "heading", children: ["Totals"] }, chart] },
+			state: "[]",
+		});
+		expect(screen.getByRole("slider")).toHaveProperty("value", "0");
+		expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(answer.title);
+		expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("Totals");
 	});
 
 	it("keeps controls mounted as tokens arrive and never rolls back a more recent edit", () => {

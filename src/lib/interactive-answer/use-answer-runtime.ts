@@ -51,6 +51,13 @@ export const useAnswerRuntime = ({ setup, view }: AnswerProgram) => {
       close();
       setFailed(true);
     };
+    // Bound startup and stalls, but allow a busy worker to keep making progress.
+    const watchProgress = () => {
+      clearTimeout(timeout);
+      if (pending > 0) {
+        timeout = setTimeout(fail, 10_000);
+      }
+    };
     const start = () => {
       if (stopped || worker) {
         return;
@@ -72,8 +79,8 @@ export const useAnswerRuntime = ({ setup, view }: AnswerProgram) => {
             return;
           }
           pending -= 1;
+          watchProgress();
           if (pending === 0) {
-            clearTimeout(timeout);
             setEdits({});
             if (!visible) {
               close();
@@ -84,11 +91,10 @@ export const useAnswerRuntime = ({ setup, view }: AnswerProgram) => {
         }
       );
       send.current = (command) => {
-        // Also bound compiler time and WASM startup, outside the VM interrupt.
-        if (pending === 0) {
-          timeout = setTimeout(fail, 10_000);
-        }
         pending += 1;
+        if (pending === 1) {
+          watchProgress();
+        }
         worker?.postMessage(command, []);
       };
       syncProgram();
