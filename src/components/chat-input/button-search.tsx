@@ -10,7 +10,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { MODELS_OPTIONS } from "@/lib/config/models";
+import { supportsToolCalling } from "@/lib/model-utils";
 import { useBreakpoint } from "../../hooks/use-breakpoint";
 import { PopoverContentAuth } from "./popover-content-auth";
 
@@ -29,9 +29,7 @@ export function ButtonSearch({
 }: ButtonSearchProps) {
 	// Use 640px as the mobile breakpoint (Tailwind 'sm')
 	const isMobile = useBreakpoint(768);
-	const isToolCallingAvailable = MODELS_OPTIONS.find(
-		(m) => m.id === model,
-	)?.features?.find((f) => f.id === "tool-calling")?.enabled;
+	const isToolCallingAvailable = supportsToolCalling(model);
 
 	// Compute classes for the enabled button state without nested ternaries
 	let enabledButtonClass = "";

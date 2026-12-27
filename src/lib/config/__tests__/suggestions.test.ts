@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { SUGGESTIONS } from "../suggestions";
+import { getSuggestions, SUGGESTIONS } from "../suggestions";
+
+const categories = (tools: boolean) =>
+  getSuggestions(tools).map((group) => group.label);
 
 describe("Suggestions Config", () => {
   describe("SUGGESTIONS array", () => {
@@ -60,6 +63,12 @@ describe("Suggestions Config", () => {
   });
 
   describe("Suggestion categories", () => {
+    it("offers interactive prompts only for models that can render them", () => {
+      expect(categories(true)).toContain("Interactive");
+      expect(categories(false)).not.toContain("Interactive");
+      expect(categories(false)).toContain("Summary");
+    });
+
     it("includes Summary category", () => {
       const summary = SUGGESTIONS.find((s) => s.label === "Summary");
       expect(summary).toBeDefined();

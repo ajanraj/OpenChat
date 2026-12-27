@@ -126,6 +126,17 @@ export const createModelValidator = () => {
 export const getModelById = (modelId: string) =>
   MODELS.find((m) => m.id === modelId);
 
+export const supportsToolCalling = (modelId: string): boolean => {
+  const model = getModelById(modelId);
+  return (
+    model !== undefined &&
+    model.retired !== true &&
+    model.features.some(
+      (feature) => feature.id === "tool-calling" && feature.enabled
+    )
+  );
+};
+
 /**
  * Checks if a model requires premium access
  */

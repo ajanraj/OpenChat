@@ -1,10 +1,11 @@
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { PromptSuggestion } from "@/components/prompt-kit/prompt-suggestion";
-import { SUGGESTIONS as SUGGESTIONS_CONFIG } from "@/lib/config/suggestions";
+import { getSuggestions } from "@/lib/config/suggestions";
 import { TRANSITION_SUGGESTIONS } from "@/lib/motion";
 
 type SuggestionsProps = {
+	toolsEnabled: boolean;
 	onValueChange: (value: string) => void;
 	onSuggestion: (suggestion: string) => void;
 	isEmpty?: boolean;
@@ -16,6 +17,7 @@ type SuggestionsProps = {
 const MotionPromptSuggestion = m.create(PromptSuggestion);
 
 export const Suggestions = memo(function SuggestionsComponent({
+	toolsEnabled,
 	onValueChange,
 	// onSuggestion,
 	isEmpty = true,
@@ -24,7 +26,8 @@ export const Suggestions = memo(function SuggestionsComponent({
 	const shouldReduceMotion = useReducedMotion();
 	const activeCategory = isEmpty ? null : selectedCategory;
 
-	const activeCategoryData = SUGGESTIONS_CONFIG.find(
+	const suggestions = useMemo(() => getSuggestions(toolsEnabled), [toolsEnabled]);
+	const activeCategoryData = suggestions.find(
 		(group) => group.label === activeCategory,
 	);
 
@@ -79,7 +82,7 @@ export const Suggestions = memo(function SuggestionsComponent({
 							}
 				}
 			>
-				{SUGGESTIONS_CONFIG.map((suggestion, index) => (
+				{suggestions.map((suggestion, index) => (
 					<MotionPromptSuggestion
 						animate="animate"
 						className="capitalize"
@@ -115,7 +118,7 @@ export const Suggestions = memo(function SuggestionsComponent({
 				))}
 			</m.div>
 		),
-		[handleCategoryClick, shouldReduceMotion],
+		[handleCategoryClick, shouldReduceMotion, suggestions],
 	);
 
 	const suggestionsList = useMemo(

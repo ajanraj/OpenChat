@@ -1,5 +1,6 @@
 import { AnimatePresence, m } from "motion/react";
 import { memo, useMemo, useState } from "react";
+import { supportsToolCalling } from "@/lib/model-utils";
 import { TRANSITION_LAYOUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { useSidebar } from "@/providers/sidebar-provider";
@@ -7,6 +8,7 @@ import { Personas } from "./personas";
 import { Suggestions } from "./suggestions";
 
 type PromptSystemProps = {
+	selectedModel: string;
 	onValueChange: (value: string) => void;
 	onSuggestion: (suggestion: string) => void;
 	onSelectSystemPrompt: (personaId: string) => void;
@@ -15,6 +17,7 @@ type PromptSystemProps = {
 };
 
 export const PromptSystem = memo(function PromptSystemComponent({
+	selectedModel,
 	onValueChange,
 	onSuggestion,
 	onSelectSystemPrompt,
@@ -59,6 +62,7 @@ export const PromptSystem = memo(function PromptSystemComponent({
 						/>
 					) : (
 						<Suggestions
+							toolsEnabled={supportsToolCalling(selectedModel)}
 							isEmpty={isEmpty}
 							onSuggestion={onSuggestion}
 							onValueChange={onValueChange}

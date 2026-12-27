@@ -2,6 +2,7 @@ import type { UIMessage as MessageType } from "@ai-sdk/react";
 import type { Infer } from "convex/values";
 import React, { useCallback, useState } from "react";
 import type { ReasoningEffort } from "@/lib/config/schemas";
+import { messageText } from "@/lib/interactive-answer/text";
 import type { Message as MessageSchema } from "../../../convex/schema/message";
 import { MessageAssistant } from "./message-assistant";
 import { MessageUser } from "./message-user";
@@ -56,12 +57,7 @@ function MessageComponent({
 	const [copied, setCopied] = useState(false);
 
 	const copyToClipboard = useCallback(() => {
-		// Extract text content from parts for copying
-		const textContent =
-			parts
-				?.filter((part) => part.type === "text")
-				.map((part) => part.text)
-				.join("") || "";
+		const textContent = messageText(parts ?? []);
 		navigator.clipboard.writeText(textContent);
 		setCopied(true);
 		setTimeout(() => setCopied(false), 500);

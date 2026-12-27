@@ -276,12 +276,12 @@ export function ChatInput({
 				return;
 			}
 
-			// Don't steal focus if another input element is already focused
+			// Space activates the focused answer control, including Radix checkboxes.
 			const activeElement = document.activeElement;
 			if (
-				activeElement?.tagName === "INPUT" ||
-				activeElement?.tagName === "TEXTAREA" ||
-				(activeElement as HTMLElement)?.isContentEditable
+				activeElement?.closest("[data-interactive-answer]") ||
+				activeElement?.matches("input, textarea") ||
+				(activeElement instanceof HTMLElement && activeElement.isContentEditable)
 			) {
 				return;
 			}
@@ -342,6 +342,7 @@ export function ChatInput({
 			</span>
 				{hasSuggestions ? (
 					<PromptSystem
+						selectedModel={selectedModel}
 						isEmpty={isEmpty}
 						onSelectSystemPrompt={onSelectSystemPromptAction}
 						onSuggestion={handleSuggestionClick}
